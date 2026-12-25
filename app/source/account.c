@@ -244,6 +244,9 @@ static int run(Run *r) {
     else snprintf(body, sizeof body, "{\"device\":\"Switch\"}");
     status = request("POST", c->origin, "discord/oauth/begin", NULL, body, r->answer);
     const char *v = nxj_value(r->answer);
+    // The server's sentence for a key it doesn't know is about a game.
+    if (status == 403 && nxj_str(nxj_get(nxj_get(v, "error"), "code"), state, sizeof state) && !strcmp(state, "APP_UNKNOWN"))
+        return fail(r, "Infinity doesn't know this version of the app. Get the newest one from " INF_SITE ".");
     if (status != 200) return fail(r, server_error(r->answer, "error", status, why, sizeof why));
     if (!nxj_str(nxj_get(v, "url"), r->s.url, sizeof r->s.url) || !nxj_str(nxj_get(v, "pollToken"), token, sizeof token) ||
         (!nxj_str(nxj_get(v, "shownCode"), r->s.code, sizeof r->s.code) && !nxj_str(nxj_get(v, "code"), r->s.code, sizeof r->s.code)))

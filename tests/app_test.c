@@ -658,7 +658,7 @@ PlatHttpResult plat_http(const char *method, const char *url, const char *bearer
     if (S.offline) return answer(out, cap, 0, "");
     if (!strcmp(path, "play-keys") && !strcmp(method, "GET")) return answer(out, cap, S.no_play_keys ? 404 : 401, "{}");
     if (!strcmp(path, "discord/oauth/begin")) {
-        if (S.begin_status) return answer(out, cap, S.begin_status, "{\"error\":{\"code\":\"APP_PAUSED\",\"message\":\"This app is paused.\"}}");
+        if (S.begin_status) return answer(out, cap, S.begin_status, S.in_says ? S.in_says : "{\"error\":{\"code\":\"APP_PAUSED\",\"message\":\"This app is paused.\"}}");
         return answer(out, cap, 200, "{\"code\":\"K7Q2M9XD\",\"shownCode\":\"K7Q2-M9XD\",\"url\":\"https://id.example/link?code=K7Q2M9XD\","
                                      "\"pollToken\":\"tok\",\"expiresIn\":600,\"interval\":2}");
     }
@@ -871,6 +871,8 @@ static void test_account(void) {
     memset(&S, 0, sizeof S);
     S.begin_status = 403;
     CHECK(sign("app_x") == 0 && !strcmp(S.last.error, "This app is paused."));
+    S.in_says = "{\"error\":{\"code\":\"APP_UNKNOWN\",\"message\":\"This game isn't registered.\"}}";
+    CHECK(sign("app_x") == 0 && !strcmp(S.last.error, "Infinity doesn't know this version of the app. Get the newest one from infinitymp.dev."));
     memset(&S, 0, sizeof S);
     S.offline = 1;
     CHECK(sign("") == 0 && strstr(S.last.error, "internet"));
