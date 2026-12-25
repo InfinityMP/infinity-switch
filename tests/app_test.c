@@ -793,6 +793,31 @@ static void test_account(void) {
     CHECK(account_load("https://id.anarqz.dev", &a) == 1 && account_load("https://id.infinitymp.dev", &a) == 1);
     CHECK(account_load("https://id.infinitymp.dev.example", &a) == 0);
 
+    // Each network has its own account: signing in to one or out of it leaves the other's as it was.
+    static const char *const live = "https://id.infinitymp.dev", *const file = "config/infinity/accounts.dat";
+    fresh("two");
+    memset(&S, 0, sizeof S);
+    strcpy(a.name, "Player One");
+    strcpy(a.key, KEY_DEVICE);
+    strcpy(a.uid, UID);
+    CHECK(account_save(live, &a) == 1);
+    char *before = fsx_read(at(file), 1 << 16, NULL);
+    CHECK(account_load("https://id.example", &a) == 0);
+    S.final = "{\"state\":\"done\",\"name\":\"Player Two\",\"playKey\":\"" KEY_PLAY "\",\"created\":false}";
+    for (int i = 0; i < 2; i++) CHECK(sign("app_console_1") == 1);   // the second replaces the first
+    char *both = fsx_read(at(file), 1 << 16, NULL), *once = both ? strstr(both, KEY_PLAY) : NULL;
+    CHECK(once && !strstr(once + 1, KEY_PLAY));
+    free(both);
+    CHECK(account_load("https://id.example", &a) == 1 && !strcmp(a.name, "Player Two") && !strcmp(a.key, KEY_PLAY));
+    CHECK(account_load(live, &a) == 1 && !strcmp(a.name, "Player One") && !strcmp(a.key, KEY_DEVICE) && !strcmp(a.uid, UID));
+    CHECK(sign_out("https://id.example") == 1 && !card_has(KEY_PLAY) && !card_has("Player Two") && account_load("https://id.example", &a) == 0);
+    char *after = fsx_read(at(file), 1 << 16, NULL);
+    CHECK(before && after && !strcmp(before, after));
+    free(before);
+    free(after);
+    CHECK(account_load(live, &a) == 1 && account_forget(live) == 1 && !fsx_kind(at(file)));
+    a.uid[0] = 0;
+
     // One without apps: the strong key is traded and never reaches the card.
     fresh("sign");
     memset(&S, 0, sizeof S);

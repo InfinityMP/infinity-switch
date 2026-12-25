@@ -79,6 +79,20 @@ int account_load(const char *origin, Account *a) {
     return 0;
 }
 
+// The file's lines about the accounts on other networks (a test build has a network of its own), "" without any.
+static char *others(const char *path, const char *origin) {
+    char key[17], own[32];
+    char *text = fsx_state_read(path, 64 * 1024), *kept = calloc(1, (text ? strlen(text) : 0) + 2);
+    origin_key(origin, key);
+    snprintf(own, sizeof own, "acct.%s.", key);
+    if (text && kept && !strncmp(text, "v=1\n", 4))
+        for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n"))
+            if (!strncmp(line, "acct.", 5) && strncmp(line, own, strlen(own))) strcat(strcat(kept, line), "\n");
+    if (text) memset(text, 0, strlen(text));
+    free(text);
+    return kept;
+}
+
 int account_save(const char *origin, const Account *a) {
     char path[FSX_PATH], key[17], text[1400], uid[80] = "";
     if (!is_name(a->name) || !is_key(a->key) || !file_path(path)) return 0;
@@ -88,12 +102,24 @@ int account_save(const char *origin, const Account *a) {
                            "v=1\nrev=1\nacct.%s.origin=%s\nacct.%s.identity=1\nacct.%s.name=%s\nacct.%s.pin=%s\nacct.%s.discord=1\n"
                            "acct.%s.updated=%lld\n%s",
                            key, origin, key, key, a->name, key, a->key, key, key, (long long)time(NULL), uid);
-    return n > 0 && (size_t)n < sizeof text && fsx_state_write(path, text);
+    if (n <= 0 || (size_t)n >= sizeof text) return 0;
+    char *rest = others(path, origin), *whole = rest ? malloc((size_t)n + strlen(rest) + 1) : NULL;
+    if (whole) strcat(strcpy(whole, text), rest);
+    const int ok = whole && fsx_state_write(path, whole);
+    free(whole);
+    free(rest);
+    return ok;
 }
 
-int account_forget(void) {
+int account_forget(const char *origin) {
     char path[FSX_PATH];
-    return file_path(path) && fsx_state_remove(path);
+    if (!file_path(path)) return 0;
+    char *rest = others(path, origin), *whole = rest && *rest ? malloc(strlen(rest) + 16) : NULL;
+    // Without memory for the rest, everything goes: a key must never stay after its sign-out.
+    const int ok = whole ? fsx_state_write(path, strcat(strcpy(whole, "v=1\nrev=1\n"), rest)) : fsx_state_remove(path);
+    free(whole);
+    free(rest);
+    return ok;
 }
 
 // ---- the server
@@ -394,6 +420,6 @@ int sign_out(const char *origin) {
         free(answer);
     }
     memset(&a, 0, sizeof a);
-    account_forget();
+    account_forget(origin);
     return told;
 }

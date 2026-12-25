@@ -22,7 +22,7 @@ typedef struct {
 // config/infinity/accounts.dat, in the format Infinity's PC mods share (mod-core/src/online/store.h).
 int account_load(const char *origin, Account *a);         // 1 signed in, 0 not, -1 the file can't be read
 int account_save(const char *origin, const Account *a);
-int account_forget(void);
+int account_forget(const char *origin);                  // the accounts on other networks stay
 int account_same_server(const char *a, const char *b);   // two origins whose accounts are the same: Infinity's has an older name too
 // Games know a player by the account's id. Asks the server once, and saves it. 1 when a->uid is there.
 int account_uid(const char *origin, Account *a);
