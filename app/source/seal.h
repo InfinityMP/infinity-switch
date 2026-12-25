@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The second yes to a patch of Infinity's list. The first one is a row in a server's database, and whoever gets into that server could
+// write one. So the owner also signs every approved file with a key that is on no server, and this app has the public half built in
+// (tools/build_app.py). NPLN's docs/identity-provider.md, "The seal", has the format.
+#ifndef INF_SEAL_H
+#define INF_SEAL_H
+
+#include <stdint.h>
+
+// Whether `seal` is a good one for this file, by one of the keys in this build. target: the game, in the same letters as the list has it.
+int seal_ok(const char *app, const char *version, const char *hash, int64_t size, const char *target, const char *seal);
+int seal_by(const char *key, const char *app, const char *version, const char *hash, int64_t size, const char *target, const char *seal);
+
+#endif

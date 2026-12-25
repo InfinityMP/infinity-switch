@@ -1,0 +1,30 @@
+# Only what is named here is part of the project. Anything else in this folder is local: notes, builds, tests with things that aren't ours to give away.
+/*
+!/.gitattributes
+!/.gitignore
+!/.gitmodules
+!/LICENSE
+!/NOTICE.md
+!/README.md
+!/app/
+!/tests/
+!/npln
+!/infinity-sdk
+!/docs/
+/docs/*
+!/docs/patches.md
+!/tools/
+/tools/*
+!/tools/app_preview.py
+!/tools/app_test.py
+!/tools/build_app.py
+!/tools/make_assets.py
+!/tools/make_patch.py
+!/tools/rule_cases.py
+!/tools/v2_test.py
+!/tools/web_roots.py
+
+# Never, wherever it is
+*.key
+*.keys
+__pycache__/
