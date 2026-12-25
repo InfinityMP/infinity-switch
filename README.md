@@ -62,7 +62,7 @@ The whole app also runs on a PC, without a console: a folder is the SD card, and
 |---|---|
 | `python tools/app_test.py` | Everything but the screen: patches good and bad, the list, the sign-in, and a power cut at each step of a change |
 | `python tools/app_preview.py` | The app itself, from the first sign-in to signing out, against a made-up server. It saves a picture of each screen |
-| `python tools/v2_test.py --site-exe <site.exe>` | The same against the account server that Infinity runs, from [NobodyPlaysLonelyNow](https://github.com/InfinityMP/NobodyPlaysLonelyNow) |
+| `python tools/v2_test.py --site-exe <site.exe>` | The same against the program that Infinity runs for accounts |
 
 ## Layout
 

@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The app against the program that Infinity's V2 runs for accounts, all on this PC.
 
-    v2_test.py --site-exe <NPLN's rust/target/debug/examples/site.exe> [--keep]
+    v2_test.py --site-exe <Identity's rust/target/debug/examples/site.exe> [--keep]
 
-Real: the app's own code (as in app_preview.py), and NPLN's Identity Provider with its apps, keys, list, approvals and seals. Made up: Discord, the
-site's pages (this program does what they ask), the console, the games, the patches and the directory of servers. NPLN's program is only copied and
-run. To make it: cargo build -p identity --example site, in NPLN.
+Real: the app's own code (as in app_preview.py), and Infinity's Identity with its apps, keys, list, approvals and seals. Made up: Discord, the
+site's pages (this program does what they ask), the console, the games, the patches and the directory of servers. Identity's program is only copied
+and run. To make it: cargo build -p identity --example site, in Identity's repository.
 
 This program stands between the two: it fetches the patches for the app, for a patch's link has to start with https://, and says yes to a sign-in.
 """
@@ -39,7 +39,7 @@ import make_patch
 
 OUT = build_app.OUT / "v2"
 KART, DUNGEON, QUEST = "0100ABCD00010000", "0100ABCD00020000", "0100ABCD00060000"
-DEV, ANN, BOSS = "175928847299117063", "175928847299117064", "175928847299117065"   # as in NPLN's example
+DEV, ANN, BOSS = "175928847299117063", "175928847299117064", "175928847299117065"   # as in Identity's example
 SITE_TOKEN = "made-up-token-of-the-site-0123456789"
 FILES = "https://files.example.net/"
 STAR, TURBO, TESTED = "https://ms20.star.example:7000", "https://ms20.turbo.example", "https://ms20.tested.example"
@@ -61,7 +61,7 @@ class Identity:
         app = lambda id, name, more: f'[[app]]\nid = "{id}"\nname = "{name}"\ndescription = "Made up."\ncontact = "dev@example.net"\ngame_source = "https://git.example.net/{id}"\n' \
                                      f'server_source = "https://git.example.net/{id}"\nimage = "picture.png"\nsteamgriddb = 1\n{more}\n'
         server = lambda address: f'servers = "listed"\napproved = true\n[[app.server]]\nname = "Europe"\naddress = "{address}"\npublic_key = "{make_patch.public(Ed25519PrivateKey.generate())}"'
-        (OUT / "apps.toml").write_text('owner = "Dev"\n\n' + app("console", "Handheld App", 'kind = "launcher"\napproved = true').replace("steamgriddb = 1\n", "") + app("starkartmp", "StarKartMP", server(STAR))
+        (OUT / "apps.toml").write_text('owner = "Dev"\n\n' + app("starkartmp", "StarKartMP", server(STAR))
                                        + app("turbokartmp", "TurboKartMP", server(TURBO)) + app("testedmp", "TestedMP", server(TESTED).replace("approved = true", "approved = false")))
         self.process = subprocess.Popen([str(exe), f"127.0.0.1:{self.port}", "http://127.0.0.1:9", str(OUT / "apps.toml")], env={**os.environ, "SEAL_KEY": make_patch.public(seal)},
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -93,8 +93,9 @@ class Identity:
             check(f"the site's call {path}: {status} {v}", False)
         return v
 
-    def app_key(self, app: str) -> str:
-        return next(line.strip().rsplit(" ", 1)[1] for line in list(self.log) if line.startswith(f"{app} ("))
+    def program_key(self) -> str:
+        """The key of the network's own program, which this app is on Infinity too."""
+        return next(line.strip().rsplit(" ", 1)[1] for line in list(self.log) if line.startswith("its launcher's key: "))
 
     def key_of(self, name: str, key: str, aud: str = "", game: str = "") -> tuple[int, dict, int, dict]:
         """What a patch does with the key it finds: signs in, and asks for a pass for a server."""
@@ -173,10 +174,10 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true")
     a = ap.parse_args()
     if not a.site_exe.is_file():
-        sys.exit(f"{a.site_exe} isn't there. In NPLN: cargo build -p identity --example site")
+        sys.exit(f"{a.site_exe} isn't there. In Identity's repository: cargo build -p identity --example site")
     shutil.rmtree(OUT, ignore_errors=True)
     (OUT / "files").mkdir(parents=True)
-    exe = OUT / "site.exe"   # a copy, so that NPLN can still be built
+    exe = OUT / "site.exe"   # a copy, so that Identity can still be built
     shutil.copy(a.site_exe, exe)
     signer, stranger, seal = (make_patch.new_key(OUT / f"{n}.key") for n in ("signer", "stranger", "seal"))
     app_preview.OUT = OUT
@@ -184,7 +185,7 @@ def main() -> int:
     web = between(idp)
     H = web.RequestHandlerClass
     base = f"http://127.0.0.1:{web.server_port}"
-    os.environ["APP_KEY"] = idp.app_key("console")
+    os.environ["APP_KEY"] = idp.program_key()
 
     def patch(file: str, app: str, mod: str, version: str, title: str, versions: list[str], module: bytes, key=signer) -> dict:
         """Makes the zip, and what the site reads in it."""
@@ -243,7 +244,7 @@ def main() -> int:
         text = c.play("w A , w =v2-signed-in + w")
         accounts = (c.root / "config/infinity/accounts.dat").read_text(encoding="utf-8")
         own = next((line.split("=", 1)[1] for line in accounts.splitlines() if line.startswith(("d.", "")) and "=d." in line), "")
-        check("the app signs in as an app of the kind launcher, and keeps a key that only plays", "Ann" in accounts and own.startswith("d.") and idp.key_of("Ann", own)[1].get("onlyPlays") is True)
+        check("the app signs in as a program of the network's own, and keeps a key that only plays", "Ann" in accounts and own.startswith("d.") and idp.key_of("Ann", own)[1].get("onlyPlays") is True)
         check("a patch that is approved and not sealed isn't there", " 0 entries" in text)
         check("one waits for the seal", put_seal() == 1)
         text = c.play("w =v2-offer A w =v2-list A A w A w =v2-on + w")
@@ -282,7 +283,7 @@ def main() -> int:
 
         # The player ends the console's sign-in on the site.
         sign_ins = idp.call("GET", f"site/connected?discordId={ANN}", SITE_TOKEN)[1]["apps"]
-        idp.site(ANN, "connected/end", proof=False, key=next(k["key"] for k in sign_ins if k["app"] == "console"))
+        idp.site(ANN, "connected/end", proof=False, key=next(k["key"] for k in sign_ins if k["app"] == "hub"))
         text = c.play("w =v2-ended A , - A w A , w =v2-in-again + w")
         accounts = (c.root / "config/infinity/accounts.dat").read_text(encoding="utf-8")
         own = next((line.split("=", 1)[1] for line in accounts.splitlines() if "=d." in line), "")
@@ -327,9 +328,9 @@ def main() -> int:
         c.play("w - A w =v2-signed-out + w")
         check("signing out ends the app's key and those of the patches", idp.key_of("Ann", own)[0] == 401 and idp.key_of("Ann", tester)[0] == 401 and not c.login(DUNGEON))
         H.signs_in = False
-        idp.site(BOSS, "apps/console/act", **{"as": "operator", "what": "pause", "reason": "A test."})
-        text = c.play("w A , w =v2-app-paused + w")
-        check("while Infinity pauses the app itself, nobody signs in, and it says so", "POST discord/oauth/begin 403" in H.seen)
+        os.environ["APP_KEY"] = "app_hub_" + "f" * 24
+        c.play("w A , w =v2-unknown-key + w")
+        check("with a key that Infinity doesn't know, nobody signs in", "POST discord/oauth/begin 403" in H.seen)
         unexpected = sorted({s for s in H.seen if s.rsplit(" ", 1)[1] in ("400", "404", "405", "422", "500")})
         check(f"nothing was asked that the server doesn't know: {unexpected}", not unexpected)
     finally:
