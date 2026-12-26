@@ -8,7 +8,7 @@
     make_patch.py sign <patch.zip> --key <key file>    signs one that was made without a key
     make_patch.py show <patch.zip>
 
-For Infinity's list, give every version a link of its own whose file never changes: the site approves that one file by its SHA-256.
+For Infinity's list, give every version a link of its own whose file never changes: what is on the list is that one file, by its SHA-256.
 For players who add the patch by its link, keep that link the same: "Update" in the app gets it again.
 """
 from __future__ import annotations

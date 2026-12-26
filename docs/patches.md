@@ -6,8 +6,8 @@ A **patch** is one zip on any website, for one game. A player gets one in two wa
   those for the games on this console, and the player turns on the ones they want.
 - **By its link.** The player types it. Nothing depends on one host.
 
-**Infinity doesn't check either of them** and takes no responsibility for what they contain or do. Players install them at their own risk, and the app
-says so ("Community mods" below). It has no patch built in. When Infinity gets a proper notice about an app, it takes that app down.
+**Infinity doesn't check either of them** and takes no responsibility for what they contain or do. Players install them at their own risk. The app says so
+before one by its link, and before one of a developer whom Infinity doesn't trust ("Community mods" below). It has no patch built in. When Infinity gets a proper notice about an app, it takes that app down.
 
 ## In the app
 
@@ -125,6 +125,7 @@ it announces itself, and goes 90 s after it stops.
 
 - Before the app gets a patch of a developer whom Infinity doesn't trust (`"verified": false`), it says who made it, that Infinity doesn't check it and
   takes no responsibility, and that the player installs it at their own risk. Nothing is fetched before the yes.
+- What a developer wrote about their app is shown as theirs ("Somebody says: …"), for nobody at Infinity read it before.
 - It asks once for an app and its developer together, and keeps the answer in `config/infinity/community.txt`. Updates come without the question. An
   app that gets another developer brings it back.
 - For a patch by its link, the question before it is installed says the same each time.
@@ -152,9 +153,9 @@ The app gets the list again before it turns anything on, and then:
 3. The game, version, game versions, sign-in and servers in `patch.json` are those of the entry.
 4. The rules for files above.
 
-Without a connection the app shows the last list, and turns nothing on from it. What is installed stays.
+Without a connection the app shows the last list, and turns nothing on or off from it. What is installed stays.
 
-**What Infinity takes back** (a version for good, or an app for now) the app turns off the next time it opens, and it says why. It leaves a patch
+**What Infinity takes back** (a version for good, or an app for now) the app turns off the next time it opens with a connection, and it says why. It leaves a patch
 alone that the player added by its link, even if it is the same file, and shows the warning on the game's page. Not while the game is open.
 
 ## The sign-in
@@ -168,8 +169,6 @@ alone that the player added by its link, even if it is the same file, and shows 
 - **An app has one key on this console:** a new one ends the one before. So all patches of an app, for whichever games, get the new one. If one of
   them came by its link, the app asks for a testing key first, which is good for all of them.
 - **A key never passes to a patch from elsewhere:** the app deletes it before another app's patch, or one by link, takes the place of the one before.
-- **The exception:** a build made with `--keep-device-key` gives patches by link the player's own key. It is for tests with a server from before
-  these keys, and never for anybody else's console.
 - **When Infinity doesn't take the console's own sign-in any more** (the player ended it on the website, or has to accept a new privacy policy there), the
   app says at its start what to do. It leaves the patches and their logins as they are.
 
@@ -195,7 +194,9 @@ infinity patch 1
 Everything is written down first in `config/infinity/installed/<title id>.txt`, link, signer and app included. If the power goes, the next
 start puts everything back. Removing deletes only files that are still what the app wrote, and puts back what was there before. The
 link of a removed patch stays in `config/infinity/removed/<title id>.txt`. The last list is in `config/infinity/list.txt`, its pictures in
-`config/infinity/pictures/`, the highest versions in `config/infinity/versions.txt`. The app installs only on an emuMMC and never while the game is open.
+`config/infinity/pictures/`, the highest versions in `config/infinity/versions.txt`, the servers that the player picked in `config/infinity/servers.txt`, the
+community mods they agreed to in `config/infinity/community.txt`, and their sign-in in `config/infinity/accounts.dat`. **Never give that last file to anybody:**
+whoever has it can play as that player. The app installs only on an emuMMC and never while the game is open.
 
 ## Not there yet
 

@@ -53,9 +53,9 @@ InstResult inst_install(const Patch *p, const char *link, const char *zip, int r
 InstResult inst_remove(const char *title, int *kept, char *why, size_t cap);
 // The login that a patch plays with, in romfs/infinity/login.txt, which only that game reads. Removing a patch takes it away too.
 // inst_give_login: one patch's own. NULL takes it away. A patch from elsewhere never finds the one of the patch before it.
-// inst_share_login: text goes to all patches that were added by a link and ask for one. own: the player's own key, which none of those
-// keeps when text is NULL. With own NULL nobody is signed in, and every patch loses its login. 0 when the card refused somewhere.
-int inst_share_login(const char *text, const char *own);
+// inst_clean_logins: own is the player's own key, which no patch by link keeps: test builds gave it to them once. With own NULL nobody is
+// signed in, and every patch loses its login. 0 when the card refused somewhere.
+int inst_clean_logins(const char *own);
 int inst_give_login(const char *title, const char *text);
 int inst_login_is(const char *title, const char *name, const char *uid);   // it has one, for this player
 // The server that a patch plays on (server.h), in romfs/infinity/server.txt. NULL takes the file away. It goes with the patch too.

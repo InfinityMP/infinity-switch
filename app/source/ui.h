@@ -40,7 +40,7 @@ typedef struct {
     const UiGame *games;
     int ngames, selected;
     // UI_GAME: a text, rows, or both
-    char page_version[120], text[700];
+    char page_version[120], text[760];
     struct { char name[20], value[420]; int small; } rows[UI_ROWS];
     int nrows;
     // a question over everything

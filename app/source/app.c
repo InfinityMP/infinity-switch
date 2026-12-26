@@ -377,10 +377,11 @@ static void load_picture(int k) {   // without the lock: only this thread change
 }
 
 // What Infinity took back is turned off where it was turned on from the list. A patch that the player added by its link stays, for that
-// was their own choice; its page tells them.
+// was their own choice; its page tells them. The last list changes nothing, for Infinity may have said something else since.
 static void take_back(void) {
     char text[600] = "", why[200];
     size_t n = 0;
+    if (A.list != LIST_FRESH) return;
     for (int i = 0; i < A.ngames; i++) {
         LOCK;
         const Status s = A.status[i];
@@ -407,17 +408,11 @@ static void take_back(void) {
 // ---- the player's sign-in, for the patches that play as them
 // A patch gets a key that plays one app and does nothing else. For one from the list it is the app that has it there. One that was added
 // by its link names its app itself, and anybody can write any app into a file: so the server gives a key only to that app's developer and
-// its testers. A build for a server from before such keys (--keep-device-key) shares the player's own with the patches by link.
-#ifdef INF_KEEP_DEVICE_KEY
-enum { OWN_LOGIN = 1 };
-#else
-enum { OWN_LOGIN = 0 };
-#endif
-
+// its testers.
 static const char *app_of(int i) {   // "": it gets no key of its own
     const Status *s = &A.status[i];
     if (s->state == GAME_NONE || s->state == GAME_UNREADABLE || !s->patch.login) return "";
-    return s->patch.app[0] ? s->patch.app : OWN_LOGIN ? "" : s->patch.servers;
+    return s->patch.app[0] ? s->patch.app : s->patch.servers;
 }
 
 static AppKey app_login(const char *app, int testing, char *out, size_t cap, char *why, size_t why_cap) {
@@ -480,7 +475,6 @@ static int sign_app_in(const char *app, const Account *a) {
 }
 
 static void share_login(void) {
-    char text[300] = "";
     int ok = 1, wants = 0;
     LOCK;
     Account a = A.account;
@@ -488,18 +482,17 @@ static void share_login(void) {
         Status *s = &A.status[i];
         const int login = s->state != GAME_NONE && s->state != GAME_UNREADABLE && s->patch.login;
         wants += login;
-        if (login && !OWN_LOGIN && !app_of(i)[0]) snprintf(s->no_key, sizeof s->no_key, "The patch doesn't say which app it belongs to.");
+        if (login && !app_of(i)[0]) snprintf(s->no_key, sizeof s->no_key, "The patch doesn't say which app it belongs to.");
     }
     UNLOCK;
     if (a.name[0] && wants) {
         busy(-1, "Signing your games in");
         ok = account_uid(INF_IDENTITY, &a);
-        if (OWN_LOGIN) ok = ok && account_login(&a, text, sizeof text);
         LOCK;
         if (!strcmp(A.account.key, a.key)) A.account = a;
         UNLOCK;
     }
-    if (!inst_share_login(text[0] ? text : NULL, a.name[0] ? a.key : NULL)) ok = 0;
+    if (!inst_clean_logins(a.name[0] ? a.key : NULL)) ok = 0;
     for (int i = 0; i < A.ngames && a.uid[0]; i++) {
         const char *app = app_of(i);
         int first = app[0] != 0;
@@ -507,7 +500,6 @@ static void share_login(void) {
         if (first && !sign_app_in(app, &a)) ok = 0;
     }
     memset(&a, 0, sizeof a);
-    memset(text, 0, sizeof text);
     sys_log("login for the games: %s", ok ? "done" : "failed");
     LOCK;
     A.no_login = !ok;
@@ -784,14 +776,20 @@ static void put_on(int replace) {
 
 static int own_system(void) { return !A.info.is_atmosphere || !A.info.emummc; }
 
+// Whether a patch is for the version of the game that is here: 0 and the reason.
+static int fits_game(const Patch *p, const SysGame *g, char *why, size_t cap) {
+    char versions[180];
+    if (patch_fits(p, g->version)) return 1;
+    patch_versions(p, versions, sizeof versions);
+    snprintf(why, cap, "%s %s is for version %s of %s. Yours is %s.", p->name, p->version, versions, g->name, g->version);
+    return 0;
+}
+
 // Why this patch can't be used here: 0 and the reason.
 static int suits(const Found *f, int update, char *why, size_t cap) {
-    char versions[180];
     if (f->game < 0) return snprintf(why, cap, "%s is for a game that isn't on this console (%s).", f->patch.name, f->patch.title), 0;
     const SysGame *g = &A.games[f->game];
-    patch_versions(&f->patch, versions, sizeof versions);
-    if (!patch_fits(&f->patch, g->version))
-        return snprintf(why, cap, "%s %s is for version %s of %s. Yours is %s.", f->patch.name, f->patch.version, versions, g->name, g->version), 0;
+    if (!fits_game(&f->patch, g, why, cap)) return 0;
     if (update < 0) return 1;
     if (f->game != update) return snprintf(why, cap, "The link now leads to a patch for %s. Nothing was changed.", g->name), 0;
     const char *signer = A.status[update].patch.signer;
@@ -860,7 +858,7 @@ static void fetch(const char *link, int update, const ListItem *want, int agreed
 // Turns a patch of the list on, or brings it up to date. The list is asked again first, for the app may have been open for days.
 static void from_list(const char *app, const char *title, int agreed) {
     ListItem want;
-    char why[240] = "";
+    char why[400] = "";
     const int fresh = load_list(), g = game_of(title);
     take_back();
     if (g >= 0) sort_games(g);
@@ -887,12 +885,15 @@ static void from_list(const char *app, const char *title, int agreed) {
         note(TONE_GOOD, "You have the newest version.");
         A.news = 1;
         UNLOCK;
-    } else if (!want.verified && !own_system() && patch_fits(&want.patch, A.games[g].version) && !list_agreed(app, want.developer)) {
+    } else if (!fits_game(&want.patch, &A.games[g], why, sizeof why)) {
+        sys_log("patch: %s", why);
+        announce("The patch can't be used", "%s", why);
+    } else if (!want.verified && !own_system() && !list_agreed(app, want.developer)) {
         LOCK;
         memcpy(A.app, want.patch.app, sizeof A.app);
         memcpy(A.app_title, want.patch.title, sizeof A.app_title);
         memcpy(A.maker, want.developer, sizeof A.maker);
-        snprintf(A.ask_text, sizeof A.ask_text, "%s is made by %s, not by Infinity. " AT_OWN_RISK, want.patch.name, want.developer[0] ? want.developer : "somebody");
+        snprintf(A.ask_text, sizeof A.ask_text, "\"%s\" is made by %s, not by Infinity. " AT_OWN_RISK, want.patch.name, want.developer[0] ? want.developer : "somebody");
         A.ask = ASK_COMMUNITY;
         UNLOCK;
         sys_log("community: %s by %s, asked", app, want.developer);
@@ -940,12 +941,7 @@ static int sign_choose(const char *suggested, const char *error, char name[64], 
 }
 
 static void do_sign_in(void) {
-#if defined INF_TEST_BUILD && defined INF_KEEP_DEVICE_KEY
-    const int keep = 1;
-#else
-    const int keep = 0;
-#endif
-    const SignCalls c = {INF_IDENTITY, INF_APP_KEY, keep, signed_change, sign_choose, sign_wait, NULL};
+    const SignCalls c = {INF_IDENTITY, INF_APP_KEY, signed_change, sign_choose, sign_wait, NULL};
     note(TONE_PLAIN, "");
     const int ok = sign_in(&c);
     LOCK;
@@ -955,6 +951,7 @@ static void do_sign_in(void) {
     memset(&A.sign, 0, sizeof A.sign);
     UNLOCK;
     if (!ok) {
+        sys_log("sign-in: %s", s.error);
         note(TONE_BAD, s.error);
         return;
     }
@@ -967,14 +964,14 @@ static void do_sign_in(void) {
 
 static void do_sign_out(void) {
     busy(-1, "Signing out");
-    const int told = sign_out(INF_IDENTITY), gone = inst_share_login(NULL, NULL);
+    const int told = sign_out(INF_IDENTITY), gone = inst_clean_logins(NULL);
     sys_log("signed out: told %d, taken from the games %d", told, gone);
     LOCK;
     memset(&A.account, 0, sizeof A.account);
     A.phase = PHASE_OUT;
     UNLOCK;
-    note(told ? TONE_PLAIN : TONE_WARN, told ? "You are signed out." :
-         "Signed out here, but Infinity couldn't be told. End this console's key on the website too.");
+    note(told > 0 ? TONE_PLAIN : TONE_WARN, told > 0 ? "You are signed out." : !told ? "Signed out here, but Infinity couldn't be told. End this console's key on the website too." :
+         "The SD card can't be written, so your sign-in is still on it. Check the card, and end this console's key on the website.");
 }
 
 static void do_start(void) {
@@ -997,7 +994,7 @@ static void do_start(void) {
     if (in == 1) A.account = a;
     UNLOCK;
     if (in == 1) look_at_all();
-    else inst_share_login(NULL, NULL);
+    else inst_clean_logins(NULL);
     LOCK;
     A.phase = in == 1 ? PHASE_IN : PHASE_OUT;
     UNLOCK;
@@ -1258,7 +1255,8 @@ static void fill_page(UiView *v, int i) {   // the page of one game: which patch
     patch_versions(&s->patch, versions, sizeof versions);
     const char *newer = s->item >= 0 && strcmp(A.items[s->item].patch.hash, s->patch.hash) ? A.items[s->item].patch.version : "";
     row(v, "Patch", "%s %s%s%s%s", s->patch.name, s->patch.version, newer[0] ? "  \xC2\xB7  version " : "", newer, !newer[0] ? "" : s->newer ? " is there" : " needs another game version");
-    if (s->patch.app[0]) row(v, "From", "Infinity's list%s%s", s->item >= 0 ? ", by " : "", s->item >= 0 ? A.items[s->item].developer : "");
+    const ListItem *of = s->item >= 0 ? &A.items[s->item] : NULL;
+    if (s->patch.app[0]) row(v, "From", "Infinity's list%s%s%s", of ? ", by " : "", of ? of->developer : "", !of ? "" : of->verified ? "  \xC2\xB7  trusted developer" : "  \xC2\xB7  community mod");
     else row(v, "Link", "%s", s->link[0] ? s->link : "Not known. Press A to give it one.");
     char host[SRV_ADDRESS], far[24];
     srv_place(s->server.address, host, sizeof host, NULL);
@@ -1269,7 +1267,7 @@ static void fill_page(UiView *v, int i) {   // the page of one game: which patch
     row(v, "Made for", versions[0] ? "Version %s" : "Not known", versions);
     row(v, "Signed by", patch_print(&s->patch, print) ? "Key %s" : "Nobody%s", print);
     if (s->no_key[0]) row(v, "Account", "%s", s->no_key);
-    else row(v, "Account", !s->patch.login ? "Doesn't use your account" : app_of(i)[0] ? "Plays as you, with a key for this patch alone" : "Plays as you on Infinity");
+    else row(v, "Account", s->patch.login ? "Plays as you, with a key for this patch alone" : "Doesn't use your account");
     row(v, "SHA-256", "%s", s->patch.hash);
     v->rows[v->nrows - 1].small = 1;
 }
@@ -1282,7 +1280,7 @@ static void fill_offer_page(UiView *v, int k) {   // the page of a patch that th
     patch_versions(&t->patch, versions, sizeof versions);
     link_host(t->link, host, sizeof host);
     snprintf(v->page_version, sizeof v->page_version, "By %s%s", t->developer, t->verified ? "  \xC2\xB7  trusted developer" : "  \xC2\xB7  community mod");
-    snprintf(v->text, sizeof v->text, "%s", t->about);
+    if (t->about[0]) snprintf(v->text, sizeof v->text, "%s says: %s", t->developer[0] ? t->developer : "Its developer", t->about);   // nobody read it before
     row(v, "For", "%s", g->name);
     if (t->authors[0]) row(v, "Made by", "%s", t->authors);
     row(v, "Made for", "Version %s", versions);
@@ -1435,7 +1433,7 @@ static void build(UiView *v) {   // with the lock
         const Found *f = &A.found;
         const Status *now = &A.status[f->game];
         const int gone = list_gone(A.items, A.nitems, &f->patch);
-        char host[80], old_host[80], print[24], more[600] = "";
+        char host[100], old_host[80], print[24], more[600] = "";
         size_t n = 0;
         link_host(f->link, host, sizeof host);
         link_host(now->link, old_host, sizeof old_host);
@@ -1446,7 +1444,6 @@ static void build(UiView *v) {   // with the lock
             n += (size_t)snprintf(more + n, sizeof more - n, "It is older than yours, which is %s.\n", now->patch.version);
         if (gone >= 0) n += (size_t)snprintf(more + n, sizeof more - n, "Infinity took this file back: %.200s\n", A.items[gone].about);
         if (f->patch.login && f->by[0]) snprintf(more + n, sizeof more - n, "It plays as you, with a key for this patch alone.\n");
-        else if (f->patch.login && OWN_LOGIN) snprintf(more + n, sizeof more - n, "It plays as you: it gets your Infinity sign-in.\n");
         else if (f->patch.login) snprintf(more + n, sizeof more - n, "It isn't from Infinity's list, so it only signs in the app's developer and testers.\n");
         if (f->by[0]) snprintf(host, sizeof host, "%.60s, on Infinity's list", f->by);
         question(v, f->update ? "Use this version?" : has ? "Use this patch instead?" : f->by[0] ? "Turn this patch on?" : "Add this patch?",

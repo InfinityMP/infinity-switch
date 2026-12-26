@@ -333,9 +333,11 @@ def main() -> int:
         c.play("w - A w =v2-signed-out + w")
         check("signing out ends the app's key and those of the patches", idp.key_of("Ann", own)[0] == 401 and idp.key_of("Ann", tester)[0] == 401 and not c.login(DUNGEON))
         H.signs_in = False
-        os.environ["APP_KEY"] = "app_hub_" + "f" * 24
-        c.play("w A , w =v2-unknown-key + w")
-        check("with a key that Infinity doesn't know, nobody signs in", "POST discord/oauth/begin 403" in H.seen)
+        for key, picture in (("app_hub_" + "f" * 24, "=v2-unknown-key"), ("nonsense", ".")):
+            os.environ["APP_KEY"] = key
+            text = c.play(f"w A , w {picture} + w")
+            check(f"with the key {key[:8]}, which Infinity doesn't know, nobody signs in, and the app says what to do",
+                  "POST discord/oauth/begin 403" in H.seen and "sign-in: Infinity doesn't know this version of the app. Get the newest one" in text)
         unexpected = sorted({s for s in H.seen if s.rsplit(" ", 1)[1] in ("400", "404", "405", "422", "500")})
         check(f"nothing was asked that the server doesn't know: {unexpected}", not unexpected)
 

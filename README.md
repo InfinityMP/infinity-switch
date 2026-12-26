@@ -49,10 +49,11 @@ On Windows, with [devkitPro](https://devkitpro.org) in `C:\devkitPro` and Python
 git clone --recurse-submodules https://github.com/InfinityMP/infinity-switch
 pacman -S switch-dev switch-curl switch-sdl2 switch-sdl2_ttf switch-sdl2_image     (in devkitPro's own shell)
 pip install cryptography pillow
-python tools/build_app.py --identity https://id.infinitymp.dev
+python tools/build_app.py --identity https://id.infinitymp.dev --app-key <key>
 ```
 
-The app is then `build/app/Infinity.nro`. `--test` makes a build for your own network, which also takes patches from private `http://` addresses.
+The app is then `build/app/Infinity.nro`. The key names the app to the network: it is a program in the settings of the network's Identity, and without one
+nobody can sign in. `--test` makes a build for your own network, which also takes patches from private `http://` addresses.
 
 ## Testing
 

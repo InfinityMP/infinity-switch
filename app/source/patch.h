@@ -17,7 +17,7 @@ typedef struct {
     char name[64], version[48];
     char versions[PATCH_VERSIONS][17];   // the game's versions it works with, as the console shows them
     int nversions;
-    int login;               // it signs in as the player: see inst_share_login
+    int login;               // it signs in as the player: see inst_give_login
     char signer[48];         // the Ed25519 key it is signed with, base64url. "": nobody signed it
     char hash[65];           // the zip's
     char app[64];            // the app on Infinity's list that it comes from (list.h). "": the player added it by its link

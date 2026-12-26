@@ -6,7 +6,7 @@
 
 Writes the zips, and cases.json: for each file whether the site and the app should take it, and why it is there. They are packed and signed by the
 kit's own tools/patch.py. tools/app_test.py runs them all through the app's code. "site" is what the site's code says when it is read
-(and NPLN's rust/identity/src/crossplay.rs), for an app with the id "examplemp".
+(and rust/identity/src/crossplay.rs in Identity's repository), for an app with the short name "examplemp".
 """
 from __future__ import annotations
 

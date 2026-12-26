@@ -531,7 +531,7 @@ static int put_own(InstRecord *r, const char *which, const char *text) {
            fsx_write(tmp, text, strlen(text)) && fsx_remove(path) && fsx_move(tmp, path);
 }
 
-int inst_share_login(const char *text, const char *own) {
+int inst_clean_logins(const char *own) {
     char titles[64][17], path[FSX_PATH], line[160];
     const int n = recorded(titles);
     InstRecord *r = malloc(sizeof *r);
@@ -541,10 +541,9 @@ int inst_share_login(const char *text, const char *own) {
         if (!login_path(path, titles[i])) ok = 0;
         else if (have == 1 && own && r->patch.login && r->patch.app[0]) continue;
         else if (have == 1 && own && r->patch.login && !strcmp(r->state, "installed")) {
-            char *is = text ? NULL : fsx_read(path, 1024, NULL);
+            char *is = fsx_read(path, 1024, NULL);
             snprintf(line, sizeof line, "\nkey=%s\n", own);
-            if (text) ok = put_own(r, LOGIN, text) && ok;
-            else if (is && strstr(is, line)) ok = fsx_remove(path) && ok;   // from a test build
+            if (is && strstr(is, line)) ok = fsx_remove(path) && ok;
             if (is) memset(is, 0, strlen(is));
             free(is);
         } else ok = fsx_remove(path) && ok;

@@ -26,7 +26,7 @@ import rule_cases
 
 OUT = build_app.OUT / "test"
 MODULE = "exefs/subsdk4"
-SAMPLE = build_app.ROOT / "tests" / "crossplay"   # written by NPLN's own Identity Provider: its list, the zip of the good entry, that one's picture, and entries whose seal is no good
+SAMPLE = build_app.ROOT / "tests" / "crossplay"   # written by Infinity's Identity: its list, the zip of the good entry, that one's picture, and entries whose seal is no good
 SAMPLE_KEY = "ToZRB4exjjEQv6InFciHK6BXNs_kEqNI2jwVNW_rX-A"   # sealed them. It must never be in an app
 
 
@@ -115,7 +115,7 @@ def make_files() -> Ed25519PrivateKey:
 
 
 def make_list(signer: str, data: bytes, seal: Ed25519PrivateKey) -> None:
-    """Infinity's list, as NPLN's docs/identity-provider.md describes it, with entries beside the good ones that must be left out."""
+    """Infinity's list, as the documentation of Infinity's Identity describes it, with entries beside the good ones that must be left out."""
     good = {"state": "ok", "app": "examplemp", "name": "Example\u00e9MP", "about": "One line.\nAnd another", "developer": "Some Body", "verified": True, "picture": "a" * 64,
             "gameId": "0100abcd00010000", "gameVersions": ["4.0.2", "4.0.1"], "version": "1.2.0", "patchFormat": 1, "url": "https://files.example/examplemp-1.2.0.zip",
             "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "signer": signer, "login": True, "approved": 1798070400}
@@ -176,7 +176,7 @@ def main() -> int:
     (OUT / "files" / "rules.txt").write_text("".join(f"{r['file']} {int(r['app'])}\n" for r in rules), encoding="ascii", newline="\n")
     if build_app.SEAL_KEYS != list(dict.fromkeys(build_app.SEAL_KEYS)) or not build_app.SEAL_KEYS or SAMPLE_KEY in build_app.SEAL_KEYS:
         sys.exit("app_test: build_app.py's SEAL_KEYS are wrong")
-    # Two keys, as while one is being changed for another: NPLN's samples are by the second.
+    # Two keys, as while one is being changed for another: Identity's samples are by the second.
     (OUT / "inf_build.h").write_text(build_app.seal_keys([make_patch.public(seal), SAMPLE_KEY], "seal_needed") + f'extern int seal_needed;\n#define SAMPLE_KEY "{SAMPLE_KEY}"\n#define RELEASE_KEY "{build_app.SEAL_KEYS[0]}"\n')
     exe = OUT / "app_test.exe"
     core = Path(a.npln) / "mod-core" / "src"

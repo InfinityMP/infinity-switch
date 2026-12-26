@@ -154,32 +154,33 @@ static void test_install(void) {
     // The player's login goes to the patches that ask for it, and leaves with them.
     static const char login[] = DIR_ "romfs/infinity/login.txt";
     fresh("login");
-    CHECK(inst_share_login("one", "k") == 1 && !fsx_kind(at("atmosphere")));
-    CHECK(install("two.zip", "1.0.0", 0, why) == INST_OK && inst_share_login("one", "k") == 1 && !fsx_kind(at(login)));
-    CHECK(install("two.zip", "9.0.0", 0, why) == INST_OK && inst_share_login("one", "k") == 1 && holds(login, "one"));
+    CHECK(inst_clean_logins("k") == 1 && !inst_give_login(TITLE, "one") && !fsx_kind(at("atmosphere")));
+    CHECK(install("two.zip", "1.0.0", 0, why) == INST_OK && !inst_give_login(TITLE, "one") && !fsx_kind(at(login)));
+    CHECK(install("two.zip", "9.0.0", 0, why) == INST_OK && inst_give_login(TITLE, "one") && holds(login, "one"));
     CHECK(inst_load(TITLE, r) == 1 && r->patch.login == 1 && r->nfiles == 1);
-    CHECK(inst_share_login("another", "k") == 1 && holds(login, "another") && inst_share_login("another", "k") == 1);
+    CHECK(inst_give_login(TITLE, "another") && holds(login, "another") && inst_give_login(TITLE, "another") && inst_clean_logins("k") == 1);
     CHECK(install("one.zip", "9.1.0", 0, why) == INST_OK && holds(login, "another") && holds(DIR_ "romfs/infinity/list.txt", "list"));
-    // A build that shares nothing takes the player's own key away, and leaves one that is for the patch's app.
-    CHECK(inst_give_login(TITLE, "v=1\nname=P\nkey=k2\nuid=u\n#end\n") && inst_share_login(NULL, "k") == 1 && inst_login_is(TITLE, "P", "u"));
-    CHECK(inst_give_login(TITLE, "v=1\nname=P\nkey=k\nuid=u\n#end\n") && inst_share_login(NULL, "k") == 1 && !fsx_kind(at(login)) && holds(DIR_ "exefs/subsdk4", "module one"));
-    CHECK(inst_give_login(TITLE, "x") && inst_give_login(TITLE, NULL) && !fsx_kind(at(login)) && inst_give_login(TITLE, "x") && inst_share_login(NULL, NULL) == 1 && !fsx_kind(at(login)));
-    CHECK(inst_share_login("one", "k") == 1 && install("two.zip", "2.0.0", 0, why) == INST_OK && inst_share_login("one", "k") == 1 && !fsx_kind(at(login)));
-    CHECK(install("two.zip", "9.0.0", 0, why) == INST_OK && inst_share_login("one", "k") == 1 && holds(login, "one"));
+    // The player's own key, which test builds gave to patches once, is taken away. One that is for the patch's app stays.
+    CHECK(inst_give_login(TITLE, "v=1\nname=P\nkey=k2\nuid=u\n#end\n") && inst_clean_logins("k") == 1 && inst_login_is(TITLE, "P", "u"));
+    CHECK(inst_give_login(TITLE, "v=1\nname=P\nkey=k\nuid=u\n#end\n") && inst_clean_logins("k") == 1 && !fsx_kind(at(login)) && holds(DIR_ "exefs/subsdk4", "module one"));
+    CHECK(inst_give_login(TITLE, "x") && inst_give_login(TITLE, NULL) && !fsx_kind(at(login)) && inst_give_login(TITLE, "x") && inst_clean_logins(NULL) == 1 && !fsx_kind(at(login)));
+    // A version that asks for none loses it.
+    CHECK(inst_give_login(TITLE, "one") && install("two.zip", "2.0.0", 0, why) == INST_OK && inst_clean_logins("k") == 1 && !fsx_kind(at(login)));
+    CHECK(install("two.zip", "9.0.0", 0, why) == INST_OK && inst_give_login(TITLE, "one") && holds(login, "one"));
     CHECK(inst_remove(TITLE, &kept, why, sizeof why) == INST_OK && kept == 0 && !fsx_kind(at("atmosphere")));
     // Beside files of the player's own, only ours goes.
     put(DIR_ "romfs/infinity/theirs.txt", "theirs");
-    CHECK(install("two.zip", "9.0.0", 0, why) == INST_OK && inst_share_login("one", "k") == 1);
+    CHECK(install("two.zip", "9.0.0", 0, why) == INST_OK && inst_give_login(TITLE, "one"));
     CHECK(inst_remove(TITLE, &kept, why, sizeof why) == INST_OK && !fsx_kind(at(login)) && holds(DIR_ "romfs/infinity/theirs.txt", "theirs"));
 
-    // One from Infinity's list has a login of its own, which the others' never replaces.
+    // One from Infinity's list keeps its login as long as somebody is signed in.
     fresh("own-login");
     Patch listed = {TITLE, "ExampleMP", "1.0.0", {"4.0.1"}, 1, 1, "key", "hash", "examplemp", ""};
     CHECK(inst_install(&listed, "https://a.example/kart.zip", zip("two.zip"), 0, why, sizeof why) == INST_OK && inst_load(TITLE, r) == 1 && !strcmp(r->patch.app, "examplemp"));
-    CHECK(!inst_login_is(TITLE, "P", "u") && inst_share_login("everybody's", "k") == 1 && !fsx_kind(at(login)));
+    CHECK(!inst_login_is(TITLE, "P", "u") && inst_clean_logins("k") == 1 && !fsx_kind(at(login)));
     CHECK(inst_give_login(TITLE, "v=1\nname=P\nkey=k\nuid=u\n#end\n") && inst_login_is(TITLE, "P", "u") && !inst_login_is(TITLE, "P", "v") && !inst_login_is(TITLE, "Q", "u"));
-    CHECK(inst_share_login(NULL, "k") == 1 && inst_login_is(TITLE, "P", "u") && inst_share_login("x", "k") == 1 && inst_login_is(TITLE, "P", "u"));
-    CHECK(inst_share_login(NULL, NULL) == 1 && !fsx_kind(at(login)) && inst_give_login(TITLE, "x"));
+    CHECK(inst_clean_logins("other") == 1 && inst_clean_logins("k") == 1 && inst_login_is(TITLE, "P", "u"));
+    CHECK(inst_clean_logins(NULL) == 1 && !fsx_kind(at(login)) && inst_give_login(TITLE, "x"));
     // The next version of the same app keeps it. A patch by link never finds it, whatever app it names, and neither does another app's.
     Patch next = listed;
     strcpy(next.version, "1.1.0");
@@ -501,7 +502,7 @@ static void test_list(void) {
     char *text = fsx_read(zip("long.json"), LIST_BYTES, NULL);   // only what is for a game on this console is looked at
     CHECK(text && (n = list_read(text, is_title, &list)) == 300 && list_find(list, n, "app2999", TITLE) == 299);
     free(list), free(text);
-    // The seals of NPLN's samples. The app that players get takes none of them.
+    // The seals of Identity's samples. The app that players get takes none of them.
     static const char sample[] = "GmhmV0r-wUMpgPPQ3zkDApPtXTb7MgLEjJDK4c95FJkgZSlCEDuCfqzUliwXoczI-iUllSsa_WlUwpCtREFiCA", *const file = "d94eb9f79a2767e1c3807bd53373f9f7defbd7dcd84fff87fa4877c0700c72fa";
     CHECK(read_list("sample-refuse.json", &list) == 0);
     free(list);
@@ -654,13 +655,11 @@ static void test_server(void) {
 #define KEY_DEVICE "d.0123abcd.00112233445566778899aabbccddeeff"
 #define KEY_PLAY "d.89abcdef.ffeeddccbbaa99887766554433221100"
 #define UID "0123456789abcdef0123456789abcdef"
-// {"v":1,"uid":"<UID>"}
-#define PASS "nplnid1.eyJ2IjoxLCJ1aWQiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9.c2ln"
 
 static struct {
-    int says_uid, bad_pass, app_status, in_status;
+    int says_uid, app_status, in_status;
     const char *in_says;    // what a sign-in is refused with
-    int no_play_keys, keep, begin_status, polls, deny_name, trade_fails, offline;
+    int begin_status, polls, deny_name, trade_fails, offline;
     const char *final;      // the poll's last answer
     char log[4000];         // "<method> <path> [body]"
     SignStep steps[40];
@@ -680,7 +679,6 @@ PlatHttpResult plat_http(const char *method, const char *url, const char *bearer
     const size_t n = strlen(S.log);
     snprintf(S.log + n, sizeof S.log - n, "%s %s%s%s\n", method, path, json ? " " : "", json ? json : "");
     if (S.offline) return answer(out, cap, 0, "");
-    if (!strcmp(path, "play-keys") && !strcmp(method, "GET")) return answer(out, cap, S.no_play_keys ? 404 : 401, "{}");
     if (!strcmp(path, "discord/oauth/begin")) {
         if (S.begin_status) return answer(out, cap, S.begin_status, S.in_says ? S.in_says : "{\"error\":{\"code\":\"APP_PAUSED\",\"message\":\"This app is paused.\"}}");
         return answer(out, cap, 200, "{\"code\":\"K7Q2M9XD\",\"shownCode\":\"K7Q2-M9XD\",\"url\":\"https://id.example/link?code=K7Q2M9XD\","
@@ -699,7 +697,6 @@ PlatHttpResult plat_http(const char *method, const char *url, const char *bearer
     if (!strcmp(path, "presence") && !strcmp(method, "POST")) return answer(out, cap, 200, strstr(json, KEY_PLAY) ? "{\"token\":\"bearer1\",\"name\":\"X\",\"onlyPlays\":true,\"onlyGame\":null}"
                                                             : "{\"token\":\"bearer1\",\"name\":\"X\"}");
     CHECK(bearer && !strcmp(bearer, "bearer1"));
-    if (!strcmp(path, "tokens")) return answer(out, cap, 200, S.bad_pass ? "{\"token\":\"nplnid1.e30.x\"}" : "{\"token\":\"" PASS "\",\"name\":\"X\"}");
     if (!strcmp(path, "play-keys") && S.app_status) return answer(out, cap, S.app_status, S.app_status == 403 ? "{\"error\":{\"code\":\"APP_UNKNOWN\",\"message\":\"No such app.\"}}" : "{}");
     if (!strcmp(path, "play-keys"))
         return S.trade_fails ? answer(out, cap, 503, "{}") : answer(out, cap, 201, "{\"id\":\"89abcdef\",\"key\":\"" KEY_PLAY "\",\"game\":null}");
@@ -727,7 +724,7 @@ static int wait_(int ms, void *user) {
 }
 
 static int sign(const char *app_key) {
-    const SignCalls c = {"https://id.example", app_key, S.keep, changed, choose, wait_, NULL};
+    const SignCalls c = {"https://id.example", app_key, changed, choose, wait_, NULL};
     return sign_in(&c);
 }
 
@@ -753,28 +750,25 @@ static void test_account(void) {
     CHECK(sign_out("https://id.example") == 1 && strstr(S.log, "DELETE play-keys/89abcdef"));
     CHECK(account_load("https://id.example", &a) == 0 && !fsx_kind(at("config/infinity/accounts.dat")));
 
-    // The account's id, which games ask for: from the sign-in when the server says it, else from a pass. Asked once, then kept.
+    // The account's id, which games ask for, from a sign-in. Asked once, then kept.
     char login[300];
-    for (int says = 0; says < 2; says++) {
-        fresh("uid");
-        memset(&S, 0, sizeof S);
-        memset(&a, 0, sizeof a);
-        strcpy(a.name, "PlayerOne");
-        strcpy(a.key, KEY_PLAY);
-        CHECK(!account_login(&a, login, sizeof login) && account_save("https://id.example", &a) == 1 && !card_has(".uid="));
-        S.bad_pass = 1;
-        CHECK(!account_uid("https://id.example", &a) && !a.uid[0] && strstr(S.log, "DELETE presence"));
-        S.bad_pass = 0, S.says_uid = says, S.log[0] = 0;
-        CHECK(account_uid("https://id.example", &a) == 1 && !strcmp(a.uid, UID) && strstr(S.log, "DELETE presence"));
-        CHECK((strstr(S.log, "tokens {\"aud\":\"https://id.example\"}") == NULL) == says);
-        S.log[0] = 0;
-        CHECK(account_load("https://id.example", &a) == 1 && !strcmp(a.uid, UID) && !strcmp(a.key, KEY_PLAY));
-        CHECK(account_uid("https://id.example", &a) == 1 && !S.log[0]);
-        CHECK(account_login(&a, login, sizeof login) && !strcmp(login, "v=1\nname=PlayerOne\nkey=" KEY_PLAY "\nuid=" UID "\n#end\n"));
-        CHECK(!account_login(&a, login, 40));
-        S.offline = 1, a.uid[0] = 0;
-        CHECK(!account_uid("https://id.example", &a));
-    }
+    fresh("uid");
+    memset(&S, 0, sizeof S);
+    memset(&a, 0, sizeof a);
+    strcpy(a.name, "PlayerOne");
+    strcpy(a.key, KEY_PLAY);
+    CHECK(!account_login(&a, login, sizeof login) && account_save("https://id.example", &a) == 1 && !card_has(".uid="));
+    CHECK(!account_uid("https://id.example", &a) && !a.uid[0] && strstr(S.log, "DELETE presence"));
+    S.says_uid = 1, S.log[0] = 0;
+    CHECK(account_uid("https://id.example", &a) == 1 && !strcmp(a.uid, UID) && strstr(S.log, "DELETE presence"));
+    S.log[0] = 0;
+    CHECK(account_load("https://id.example", &a) == 1 && !strcmp(a.uid, UID) && !strcmp(a.key, KEY_PLAY));
+    CHECK(account_uid("https://id.example", &a) == 1 && !S.log[0]);
+    CHECK(account_login(&a, login, sizeof login) && !strcmp(login, "v=1\nname=PlayerOne\nkey=" KEY_PLAY "\nuid=" UID "\n#end\n"));
+    CHECK(!account_login(&a, login, 40));
+    S.offline = 1, a.uid[0] = 0;
+    CHECK(!account_uid("https://id.example", &a));
+    strcpy(a.uid, UID);
 
     // Whether Infinity still takes this console's key, and what the player can do when it doesn't.
     memset(&S, 0, sizeof S);
@@ -799,7 +793,7 @@ static void test_account(void) {
     CHECK(account_app_key("https://id.example", &a, "examplemp", 1, key, login, sizeof login) == KEY_OK && strstr(S.log, "POST play-keys {\"game\":\"examplemp\",\"testing\":true}"));
     CHECK(account_app_key("https://id.example", &a, "examplemp", 0, key, login, sizeof login) == KEY_OK && !strcmp(key, KEY_PLAY));
     CHECK(strstr(S.log, "POST play-keys {\"game\":\"examplemp\"}") && strstr(S.log, "DELETE presence") && !strcmp(a.key, KEY_DEVICE));
-    static const struct { int status; const char *says; AppKey is; } refused[] = {{404, "of its own yet", KEY_REFUSED}, {422, "of its own yet", KEY_REFUSED}, {403, "No such app.", KEY_REFUSED},
+    static const struct { int status; const char *says; AppKey is; } refused[] = {{404, "(404)", KEY_REFUSED}, {422, "(422)", KEY_REFUSED}, {403, "No such app.", KEY_REFUSED},
                                                                                    {500, "(500)", KEY_FAILED}, {429, "(429)", KEY_FAILED}, {401, "(401)", KEY_FAILED}};
     for (int i = 0; i < 6; i++) {
         S.app_status = refused[i].status, S.log[0] = 0;
@@ -839,7 +833,23 @@ static void test_account(void) {
     CHECK(before && after && !strcmp(before, after));
     free(before);
     free(after);
-    CHECK(account_load(live, &a) == 1 && account_forget(live) == 1 && !fsx_kind(at(file)));
+    CHECK(account_load(live, &a) == 1);
+    // The card has no room for the file without this account: all of it goes, for the key must not stay.
+    memset(&S, 0, sizeof S);
+    Account two = {.name = "Player Two", .key = KEY_PLAY};
+    CHECK(account_save("https://id.example", &two) == 1);
+    put("config/infinity/accounts.dat.new/in-the-way", "x");
+    CHECK(sign_out("https://id.example") == 1 && !fsx_kind(at(file)) && account_load("https://id.example", &two) == 0);
+#ifdef _WIN32
+    // Or it doesn't let go of the file at all: then the player is told, whatever the server says. An open file can't be deleted on Windows.
+    fresh("kept");
+    two = (Account){.name = "Player Two", .key = KEY_PLAY};
+    CHECK(account_save("https://id.example", &two) == 1);
+    FILE *held = fopen(at(file), "rb");
+    CHECK(held && sign_out("https://id.example") == -1 && account_load("https://id.example", &two) == 1);
+    if (held) fclose(held);
+    CHECK(sign_out("https://id.example") == 1 && account_load("https://id.example", &two) == 0);
+#endif
     a.uid[0] = 0;
 
     // One without apps: the strong key is traded and never reaches the card.
@@ -865,38 +875,27 @@ static void test_account(void) {
     CHECK(sign("") == 1 && S.asked == 2 && !strcmp(S.last.pin, "123456") && strstr(S.log, "\"name\":\"New \\\"One\\\"\""));
     CHECK(card_has(KEY_PLAY) && !card_has("123456"));
 
-    // A server without play keys, and a test build that keeps the console's own key: signing out ends that one.
+    // A key that a test build kept before the network had play keys: signing out ends that one.
     fresh("sign");
     memset(&S, 0, sizeof S);
-    S.no_play_keys = S.keep = 1;
-    S.final = "{\"state\":\"done\",\"name\":\"Player One\",\"deviceKey\":\"" KEY_DEVICE "\",\"created\":false}";
-    CHECK(sign("") == 1 && card_has(KEY_DEVICE) && !strstr(S.log, "POST play-keys") && !strstr(S.log, "presence"));
-    CHECK(account_load("https://id.example", &a) == 1 && !strcmp(a.key, KEY_DEVICE));
+    strcpy(a.name, "Player One");
+    strcpy(a.key, KEY_DEVICE);
+    CHECK(account_save("https://id.example", &a) == 1);
     CHECK(sign_out("https://id.example") == 1 && strstr(S.log, "DELETE devices/0123abcd") && !strstr(S.log, "DELETE play-keys"));
-    CHECK(!fsx_kind(at("config/infinity/accounts.dat")));
-    // Told to keep it, it still trades where it can.
-    memset(&S, 0, sizeof S);
-    S.keep = 1;
-    S.final = "{\"state\":\"done\",\"name\":\"Player One\",\"deviceKey\":\"" KEY_DEVICE "\",\"created\":false}";
-    CHECK(sign("") == 1 && card_has(KEY_PLAY) && !card_has(KEY_DEVICE));
-    // A new player there gets only a PIN: said once, never kept.
-    fresh("sign");
-    memset(&S, 0, sizeof S);
-    S.no_play_keys = S.keep = 1;
-    S.final = "{\"state\":\"choose\",\"suggested\":\"new_one\",\"discordName\":\"New\"}";
-    CHECK(sign("") == 0 && S.last.step == SIGN_FAILED && strstr(S.last.error, "PIN is 123456") && strstr(S.last.error, "sign in again"));
     CHECK(!fsx_kind(at("config/infinity/accounts.dat")));
 
     // Refused before the player scans anything.
     fresh("sign");
     memset(&S, 0, sizeof S);
-    S.no_play_keys = 1;
-    CHECK(sign("") == 0 && strstr(S.last.error, "limited key") && !strstr(S.log, "begin"));
-    memset(&S, 0, sizeof S);
     S.begin_status = 403;
     CHECK(sign("app_x") == 0 && !strcmp(S.last.error, "This app is paused."));
-    S.in_says = "{\"error\":{\"code\":\"APP_UNKNOWN\",\"message\":\"This game isn't registered.\"}}";
-    CHECK(sign("app_x") == 0 && !strcmp(S.last.error, "Infinity doesn't know this version of the app. Get the newest one from infinitymp.dev."));
+    static const char *const old[] = {"APP_UNKNOWN", "APP_KEY_ENDED", "APP_REQUIRED"};
+    for (size_t i = 0; i < sizeof old / sizeof *old; i++) {
+        char says[120];
+        snprintf(says, sizeof says, "{\"error\":{\"code\":\"%s\",\"message\":\"This game is too old.\"}}", old[i]);
+        S.in_says = says;
+        CHECK(sign("app_x") == 0 && !strcmp(S.last.error, "Infinity doesn't know this version of the app. Get the newest one from infinitymp.dev."));
+    }
     memset(&S, 0, sizeof S);
     S.offline = 1;
     CHECK(sign("") == 0 && strstr(S.last.error, "internet"));
@@ -912,6 +911,33 @@ static void test_account(void) {
     CHECK(sign("") == 0 && S.last.step == SIGN_FAILED && !S.last.error[0]);
 }
 
+// The power goes at each step of a change to the accounts, and to the community mods that the player agreed to. What was there before stays, and doing
+// it again works.
+static const char k_live[] = "https://id.infinitymp.dev", k_here[] = "https://id.example";
+static Account g_two = {.name = "Player Two", .key = KEY_PLAY};
+static void save_it(What what) { (void)what, account_save(k_here, &g_two); }
+static void forget_it(What what) { (void)what, account_forget(k_here); }
+static void agree_to_it(What what) { (void)what, list_agree("secondmp", "Two"); }
+
+static void test_state_cuts(void) {
+    static void (*const doing[])(What) = {save_it, forget_it, agree_to_it};
+    const Account one = {.name = "Player One", .key = KEY_DEVICE, .uid = UID};
+    Account a;
+    int points = 0;
+    for (int i = 0; i < 3; i++)
+        for (int where = 1, was_cut = 1; was_cut; where++, points++) {
+            fresh("state");
+            CHECK(account_save(k_live, &one) == 1 && list_agree("firstmp", "One") && (i != 1 || account_save(k_here, &g_two) == 1));
+            was_cut = cut(doing[i], DO_INSTALL, where);
+            for (int again = 0; again < 2; again++) {
+                CHECK(account_load(k_live, &a) == 1 && !strcmp(a.name, one.name) && !strcmp(a.key, one.key) && !strcmp(a.uid, one.uid) && list_agreed("firstmp", "One"));
+                if (!again) doing[i](DO_INSTALL);
+            }
+            CHECK(account_load(k_here, &a) == (i == 0) && list_agreed("secondmp", "Two") == (i == 2));
+        }
+    CHECK(points > 9);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef _WIN32
@@ -923,6 +949,7 @@ int main(void) {
     test_list();
     test_server();
     test_account();
+    test_state_cuts();
     test_power_cuts();
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;

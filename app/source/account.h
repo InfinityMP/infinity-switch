@@ -2,8 +2,7 @@
 // Sign-in with a QR code, and the one thing it leaves on the card: a play key.
 //
 // A play key can play as the player and nothing else: it can't rename or delete the account. The PIN or device key that some
-// servers answer with is stronger. The app trades it for a play key at once and never writes it down. A server that has no play
-// keys gets no sign-in from this app. Only a test build may be told to keep the device key of such a server (keep_device_key).
+// answers have is stronger. The app trades it for a play key at once and never writes it down.
 #ifndef INF_ACCOUNT_H
 #define INF_ACCOUNT_H
 
@@ -15,7 +14,7 @@
 
 typedef struct {
     char name[64];      // the gamertag, as the server spells it
-    char key[128];      // the play key (or, in a test build, the device key: see keep_device_key)
+    char key[128];      // the play key
     char uid[33];       // the account's id, "" until account_uid asked for it
 } Account;
 
@@ -58,7 +57,6 @@ typedef struct {
 typedef struct {
     const char *origin;     // https://...
     const char *app_key;    // the console app's public key at that server, "" when it has none
-    int keep_device_key;    // a server without play keys: keep the strong key instead of refusing. Never in a release
     void (*changed)(const SignState *s, void *user);
     int (*choose)(const char *suggested, const char *error, char name[64], void *user);   // 0: the player gave up
     int (*wait)(int ms, void *user);                                                      // 0: the player gave up
@@ -67,7 +65,8 @@ typedef struct {
 
 // Runs until the player is signed in, gives up, or it fails. 1 signed in and saved.
 int sign_in(const SignCalls *c);
-// Ends the key at the server, then forgets it. 0: the server couldn't be told, and the key still works there. Forgotten either way.
+// Ends the key at the server, then forgets it. 0: the server couldn't be told, and the key still works there. -1: the card kept it, so the next
+// start would sign the player in again.
 int sign_out(const char *origin);
 
 #endif

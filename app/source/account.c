@@ -5,7 +5,6 @@
 #include "install.h"
 #include "online/nx_json.h"
 #include "plat_http.h"
-#include "updater/upd_crypto.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -115,8 +114,8 @@ int account_forget(const char *origin) {
     char path[FSX_PATH];
     if (!file_path(path)) return 0;
     char *rest = others(path, origin), *whole = rest && *rest ? malloc(strlen(rest) + 16) : NULL;
-    // Without memory for the rest, everything goes: a key must never stay after its sign-out.
-    const int ok = whole ? fsx_state_write(path, strcat(strcpy(whole, "v=1\nrev=1\n"), rest)) : fsx_state_remove(path);
+    // Without memory for the rest, or room on the card, everything goes: a key must never stay after its sign-out.
+    const int ok = (whole && fsx_state_write(path, strcat(strcpy(whole, "v=1\nrev=1\n"), rest))) || fsx_state_remove(path) || fsx_remove(path);
     free(whole);
     free(rest);
     return ok;
@@ -125,7 +124,6 @@ int account_forget(const char *origin) {
 // ---- the server
 typedef struct {
     const SignCalls *c;
-    int no_play_keys;
     SignState s;
     char answer[ANSWER];
 } Run;
@@ -193,14 +191,7 @@ static int finished(Run *r, const char *v) {
         if (pin) snprintf(secret, sizeof secret, "%s", r->s.pin);
         else if (!nxj_str(nxj_get(v, "deviceKey"), secret, sizeof secret) || !is_key(secret))
             return fail(r, "The server's answer makes no sense.");
-        if (r->no_play_keys && pin) {
-            // Only a PIN, which this app never keeps. Signing in once more gives this console a key of its own.
-            snprintf(why, sizeof why, "Your account %s is made. Its PIN is %s: write it down. Then sign in again.", a->name, secret);
-            memset(secret, 0, sizeof secret);
-            return fail(r, why);
-        }
-        if (r->no_play_keys) snprintf(a->key, sizeof a->key, "%s", secret);
-        const int ok = r->no_play_keys || trade(r, a->name, secret, a->key, sizeof a->key, why, sizeof why);
+        const int ok = trade(r, a->name, secret, a->key, sizeof a->key, why, sizeof why);
         memset(secret, 0, sizeof secret);
         if (!ok) return fail(r, why);
     }
@@ -233,19 +224,13 @@ static int run(Run *r) {
     char token[100], body[200], why[240], state[16];
     int64_t expires = 600, interval = 2;
     step(r, SIGN_STARTING);
-    // Without play keys the server could only give a key that can delete the account. Ask before the player scans anything.
-    int status = request("GET", c->origin, "play-keys", NULL, NULL, r->answer);
-    r->no_play_keys = status == 404 || status == 405;
-    if (r->no_play_keys && !c->keep_device_key)
-        return fail(r, "This Infinity server can't give consoles a limited key yet. Nothing was saved.");
-    if (!status) return fail(r, server_error("", NULL, 0, why, sizeof why));
-
     if (c->app_key[0]) snprintf(body, sizeof body, "{\"device\":\"Switch\",\"appKey\":\"%s\"}", c->app_key);
     else snprintf(body, sizeof body, "{\"device\":\"Switch\"}");
-    status = request("POST", c->origin, "discord/oauth/begin", NULL, body, r->answer);
+    const int status = request("POST", c->origin, "discord/oauth/begin", NULL, body, r->answer);
     const char *v = nxj_value(r->answer);
-    // The server's sentence for a key it doesn't know is about a game.
-    if (status == 403 && nxj_str(nxj_get(nxj_get(v, "error"), "code"), state, sizeof state) && !strcmp(state, "APP_UNKNOWN"))
+    // The server's sentences for a key that it doesn't know, that has ended or that is missing are about a game.
+    if (status == 403 && nxj_str(nxj_get(nxj_get(v, "error"), "code"), state, sizeof state) &&
+        (!strcmp(state, "APP_UNKNOWN") || !strcmp(state, "APP_KEY_ENDED") || !strcmp(state, "APP_REQUIRED")))
         return fail(r, "Infinity doesn't know this version of the app. Get the newest one from " INF_SITE ".");
     if (status != 200) return fail(r, server_error(r->answer, "error", status, why, sizeof why));
     if (!nxj_str(nxj_get(v, "url"), r->s.url, sizeof r->s.url) || !nxj_str(nxj_get(v, "pollToken"), token, sizeof token) ||
@@ -304,23 +289,8 @@ int account_login(const Account *a, char *out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
-// The account id that a pass names: nplnid1.<claims>.<signature>. It comes straight from the server, so nobody checks it here.
-static int uid_in(const char *pass, char uid[33]) {
-    char part[1400];
-    uint8_t claims[1025];
-    if (strncmp(pass, "nplnid1.", 8)) return 0;
-    const size_t n = strcspn(pass + 8, ".");
-    if (n >= sizeof part) return 0;
-    memcpy(part, pass + 8, n);
-    part[n] = 0;
-    const int size = upd_b64url_decode(part, claims, sizeof claims - 1);
-    if (size <= 0) return 0;
-    claims[size] = 0;
-    return nxj_str(nxj_get(nxj_value((const char *)claims), "uid"), uid, 33) && is_uid(uid);
-}
-
 int account_uid(const char *origin, Account *a) {
-    char body[400], quoted[160], token[512] = "", pass[1400], *answer = calloc(1, ANSWER);
+    char body[400], quoted[160], token[512] = "", *answer = calloc(1, ANSWER);
     if (is_uid(a->uid)) {
         free(answer);
         return 1;
@@ -329,14 +299,7 @@ int account_uid(const char *origin, Account *a) {
         snprintf(body, sizeof body, "{\"name\":\"%s\",\"pin\":\"%s\"}", quoted, a->key);
         request("POST", origin, "presence", NULL, body, answer);
         if (nxj_str(nxj_get(nxj_value(answer), "token"), token, sizeof token)) {
-            // Newer servers say it at once. An older one says it in a pass, here for the server itself, which nobody takes.
-            if (!nxj_str(nxj_get(nxj_value(answer), "uid"), a->uid, sizeof a->uid) || !is_uid(a->uid)) {
-                a->uid[0] = 0;
-                snprintf(body, sizeof body, "{\"aud\":\"%s\"}", origin);
-                request("POST", origin, "tokens", token, body, answer);
-                if (!nxj_str(nxj_get(nxj_value(answer), "token"), pass, sizeof pass) || !uid_in(pass, a->uid)) a->uid[0] = 0;
-                memset(pass, 0, sizeof pass);
-            }
+            if (!nxj_str(nxj_get(nxj_value(answer), "uid"), a->uid, sizeof a->uid) || !is_uid(a->uid)) a->uid[0] = 0;
             request("DELETE", origin, "presence", token, NULL, answer);
         }
         memset(body, 0, sizeof body);
@@ -387,9 +350,7 @@ AppKey account_app_key(const char *origin, const Account *a, const char *app, in
             ok = status == 201 && nxj_str(nxj_get(nxj_value(answer), "key"), key, 128) && is_key(key);
         }
         no = !ok && in && status >= 400 && status < 500 && status != 401 && status != 408 && status != 429;
-        // A server from before "testing" doesn't take the word.
-        if (!ok && in && (status == 404 || status == 405 || status == 422)) snprintf(why, cap, "This Infinity server can't give a patch a sign-in of its own yet.");
-        else if (!ok) server_error(answer, "error", status, why, cap);
+        if (!ok) server_error(answer, "error", status, why, cap);
         if (in) request("DELETE", origin, "presence", token, NULL, answer);
         memset(body, 0, sizeof body);
         memset(token, 0, sizeof token);
@@ -411,7 +372,7 @@ int sign_out(const char *origin) {
             const int status = request("POST", origin, "presence", NULL, body, answer);
             if (status == 401) told = 1;   // ended already
             if (nxj_str(nxj_get(nxj_value(answer), "token"), token, sizeof token)) {
-                int plays = 0;   // else it is the console's own key, of a test build
+                int plays = 0;   // else it is the console's own key, which test builds kept before the network had play keys
                 nxj_bool(nxj_get(nxj_value(answer), "onlyPlays"), &plays);
                 snprintf(path, sizeof path, "%s/%.8s", plays ? "play-keys" : "devices", a.key + 2);
                 const int ended = request("DELETE", origin, path, token, NULL, answer);
@@ -422,7 +383,8 @@ int sign_out(const char *origin) {
         }
         free(answer);
     }
-    memset(&a, 0, sizeof a);
     account_forget(origin);
-    return told;
+    const int kept = account_load(origin, &a) == 1;
+    memset(&a, 0, sizeof a);
+    return kept ? -1 : told;
 }

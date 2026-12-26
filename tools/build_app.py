@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Build the Infinity app for the console into build/app/Infinity.nro.
 
-    build_app.py --identity <address> [--app-key <key>]
-    build_app.py --identity <address> --test [--link-start <address>]
+    build_app.py --identity <address> --app-key <key>
+    build_app.py --identity <address> --test [--app-key <key>] [--link-start <address>]
+
+--app-key names this app to the network: it is a program in the settings of the network's Identity. Without it nobody can sign in.
 
 --test makes a build for the home network: only that one takes http:// addresses, and only at private ones. Every other build
 refuses anything but https://. The app knows no patches: players add them by their links (docs/patches.md). --link-start is what
@@ -113,7 +115,6 @@ def main() -> int:
     ap.add_argument("--site", default="infinitymp.dev", help="where players look after their account, as the app tells them")
     ap.add_argument("--seal-key", action="append", help="the seals to take are by this key (--test only)")
     ap.add_argument("--test", action="store_true")
-    ap.add_argument("--keep-device-key", action="store_true", help="a server without play keys: keep the strong key (--test only)")
     ap.add_argument("--npln", default=str(NPLN))
     a = ap.parse_args()
     if not a.test and not a.identity.startswith("https://"):
@@ -122,8 +123,8 @@ def main() -> int:
         fail("only a --test build takes http:// addresses")
     if not a.test and a.link_start != "https://":
         fail("the public app knows nobody's patches: --link-start is for a --test build")
-    if a.keep_device_key and not a.test:
-        fail("--keep-device-key is for a --test build: that key can also delete the account")
+    if not a.test and not re.fullmatch(r"app_[a-z0-9]{3,24}_[0-9a-f]{24}", a.app_key):
+        fail("--app-key is missing or isn't one (app_<id>_<24 hex digits>): players couldn't sign in with this build")
     if a.seal_key and not a.test:
         fail("the public app takes no seal but the owner's: --seal-key is for a --test build")
     gcc, core = DKP / "devkitA64/bin/aarch64-none-elf-gcc.exe", Path(a.npln) / "mod-core/src"
@@ -137,8 +138,7 @@ def main() -> int:
     defines = {"INF_VERSION": VERSION, "INF_IDENTITY": a.identity.rstrip("/"), "INF_DIRECTORY": a.directory.rstrip("/"), "INF_LINK_START": a.link_start,
                "INF_APP_KEY": a.app_key, "INF_SITE": a.site, "NPLN_PRODUCT_ID": "infinity-switch", "NPLN_PRODUCT_NAME": "Infinity"}
     (OUT / "inf_build.h").write_text("".join(f"#define {k} {json.dumps(v)}\n" for k, v in defines.items())
-                                     + seal_keys(a.seal_key or SEAL_KEYS) + ("#define INF_TEST_BUILD 1\n" if a.test else "")
-                                     + ("#define INF_KEEP_DEVICE_KEY 1\n" if a.keep_device_key else ""), encoding="ascii")
+                                     + seal_keys(a.seal_key or SEAL_KEYS) + ("#define INF_TEST_BUILD 1\n" if a.test else ""), encoding="ascii")
     port = DKP / "portlibs/switch"
     flags = [*ARCH, "-g", "-O2", "-std=gnu11", "-Wall", "-Wextra", "-Wno-format-truncation", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__",
              "-include", OUT / "inf_build.h", "-I", SOURCE, "-I", core, "-I", DKP / "libnx/include", "-I", port / "include",

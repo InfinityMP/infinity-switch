@@ -103,10 +103,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             status, code, message = Server.refuses[community]
             return self.reply(status, {"error": {"code": code, "message": message}})
         if path == "presence" and self.command == "POST":
-            return self.reply(200, {"token": "bearer", "name": "PlayerOne", "onlyPlays": True, "onlyGame": None})
-        if path == "tokens":
-            claims = make_patch.b64(json.dumps({"v": 1, "uid": UID, "name": "PlayerOne"}).encode())
-            return self.reply(200, {"token": f"nplnid1.{claims}.c2ln", "name": "PlayerOne"})
+            return self.reply(200, {"token": "bearer", "name": "PlayerOne", "uid": UID, "onlyPlays": True, "onlyGame": None})
         return self.reply(204)
 
     do_GET = do_POST = do_DELETE = handle_any
@@ -565,6 +562,10 @@ def main() -> int:
         c.publish({"state": "withdrawn", "scope": "version", "app": "starkartmp", "name": "StarKartMP", "gameId": KART, "sha256": ["0" * 64, star["sha256"]], "reason": "It breaks saved games."}, turbo)
         c.play(f"g:{KART} w =withdrawn-open + w")
         check("not while the game is open", c.kart.is_file())
+        withdrawn, Server.lists[c.name] = Server.lists[c.name], None
+        c.play("w =withdrawn-offline + w")
+        check("nor from the last list, without a connection", c.kart.is_file())
+        Server.lists[c.name] = withdrawn
         c.play("w =withdrawn A w =withdrawn-after + w")
         check("what Infinity withdraws is turned off", not (c.contents / KART).exists() and not c.record())
         linked.play("w - w =withdrawn-link A w =withdrawn-link-list A =withdrawn-link-page + w")
@@ -607,11 +608,11 @@ def main() -> int:
         c.publish(theirs(third_, "0.3.0", developer="Somebody Else"))
         text = c.play("w A A w =community-other-developer B w + w")
         check("but it is for another developer", asked(text) == 1 and not fetched(text) and c.kart.read_bytes() == second_)
-        c.play("w A A w A w + w")
+        c.play("w A A w A w =community-installed-page + w")
         check("whose update comes with the yes", c.kart.read_bytes() == third_)
         c.publish(theirs(first, "0.4.0", versions=("4.0.2",), developer="A Third"))
         text = c.play("w A A w A w + w")
-        check("nobody is asked about one that doesn't fit the game", not asked(text) and "is for version 4.0.2" in text and "A Third" not in (c.state / "community.txt").read_text())
+        check("nobody is asked about one that doesn't fit the game", not asked(text) and not fetched(text) and "is for version 4.0.2" in text and "A Third" not in (c.state / "community.txt").read_text())
         turbo = c.offer("turbokartmp", "TurboKartMP", second_, "2.0.0", verified=False, seal="")
         c.publish(theirs(third_, "0.3.0", developer="Somebody Else"), turbo)
         text = c.play("w A w D A A w A w =community-instead B w + w")
