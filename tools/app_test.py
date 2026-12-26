@@ -119,7 +119,7 @@ def make_list(signer: str, data: bytes, seal: Ed25519PrivateKey) -> None:
     good = {"state": "ok", "app": "examplemp", "name": "Example\u00e9MP", "about": "One line.\nAnd another", "developer": "Some Body", "verified": True, "picture": "a" * 64,
             "gameId": "0100abcd00010000", "gameVersions": ["4.0.2", "4.0.1"], "version": "1.2.0", "patchFormat": 1, "url": "https://files.example/examplemp-1.2.0.zip",
             "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "signer": signer, "login": True, "approved": 1798070400}
-    second = {**good, "gameId": "0100ABCD00020000", "servers": "", "verified": False, "picture": "", "login": False, "about": "", "somethingNew": {"a": [1, 2]}}
+    second = {**good, "gameId": "0100ABCD00020000", "servers": "", "verified": False, "authors": [{"name": "Somebody Famous", "link": ""}], "picture": "", "login": False, "about": "", "somethingNew": {"a": [1, 2]}}
     # (their seals are good: it is the other rule that leaves them out)
     bad = [sealed({**good, "app": f"bad{i}", **change}, seal) for i, change in enumerate((
         {"patchFormat": 2}, {"state": "resting"}, {"url": "http://files.example/x.zip"}, {"url": "https://good.example@bad.example/x.zip"}, {"sha256": "A" * 64}, {"sha256": "a" * 63},

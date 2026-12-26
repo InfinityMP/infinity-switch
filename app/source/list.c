@@ -71,7 +71,7 @@ static int read_offer(const char *v, ListItem *t) {
     if (!nxj_str(nxj_get(v, "gameId"), game, sizeof game) || !nxj_str(nxj_get(v, "seal"), seal, sizeof seal) || !seal_passes(p->app, p->version, p->hash, t->size, game, seal)) return 0;
     nxj_bool(nxj_get(v, "verified"), &t->verified);
     read_line(nxj_get(v, "developer"), t->developer, sizeof t->developer);
-    read_authors(nxj_get(v, "authors"), t);
+    if (t->verified) read_authors(nxj_get(v, "authors"), t);   // the developer typed them, and a stranger could type anybody's name
     read_line(nxj_get(v, "about"), t->about, sizeof t->about);
     read_hash(nxj_get(v, "picture"), t->picture);
     return 1;

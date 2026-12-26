@@ -15,7 +15,7 @@ enum { LIST_BYTES = 4 * 1024 * 1024, LIST_PICTURE = 270 * 1024, LIST_NOT = -1, L
 typedef struct {
     Patch patch;                     // what the zip must turn out to be. patch.app is the app's id at Infinity
     char developer[64], about[640];  // about: a text for players, or why it was taken back
-    char authors[160];               // who made it, when that isn't the developer alone. Nobody checked these names
+    char authors[160];               // who made it, when that isn't the developer alone. Only of a trusted developer, for nobody checks these names
     char picture[65];                // the SHA-256 of the app's picture, "" without one
     char link[LINK_SIZE];
     int64_t size;                    // of the zip
