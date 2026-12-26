@@ -619,6 +619,11 @@ static void test_server(void) {
         if (!CHECK(srv_read(no[i], &list) == SRV_NOT && !list)) printf("   %s\n", no[i]);
     CHECK(srv_read("{\"kind\":\"server\",\"items\":[]}", &list) == 0 && list);
     free(list);
+    // All servers of an app's makers sign with its one secret, so they have one public key between them. Each is a server of its own.
+    CHECK(srv_read("{\"kind\":\"server\",\"items\":[{\"endpoint\":\"https://eu.example\",\"publicKey\":\"K\",\"official\":true},"
+                   "{\"endpoint\":\"https://us.example\",\"publicKey\":\"K\",\"official\":true}]}", &list) == 2);
+    CHECK(list && list[0].official && list[1].official && srv_find(list, 2, "https://us.example") == 1);
+    free(list);
     CHECK(srv_id_ok("examplemp2") && !srv_id_ok("") && !srv_id_ok("Example") && !srv_id_ok("a/b") && !srv_id_ok("aaaaaaaaaaaaaaaaaaaaaaaaa"));
 
     // What the card remembers, for each game by itself.

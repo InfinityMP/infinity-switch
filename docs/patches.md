@@ -60,7 +60,7 @@ README.txt     optional, not installed. LICENSE.txt too
 | `game_id` | The game's title id, 16 digits. The files go to `atmosphere/contents/<game_id>/` and nowhere else |
 | `game_versions` | Up to 8, each exactly as the console shows it, build number included: `2.7.7.92380`, not `2.7.7` |
 | `login` | Optional. `true`: the patch plays as the player ("The sign-in" below), so the app leaves a login in `romfs/infinity/login.txt` of that game, which no other game can read. No zip may bring that file |
-| `servers` | Optional. The game's id in Infinity's server directory, 1 to 24 of `a-z 0-9`: the player chooses the server, and the patch reads the choice (below). On Infinity's list it is the app's own id. Without it, or with `""`, the patch plays on the server its maker built in |
+| `servers` | Optional. The app's short name at Infinity, such as `examplemp`, 1 to 24 of `a-z 0-9`: the player chooses one of its servers, and the patch reads the choice (below). It isn't the App ID, which starts with `app_`. Without it, or with `""`, the patch plays on the server its maker built in |
 
 One other file in the zip and the app refuses all of it. Above all `exefs/main.npdm`, which says what a game may reach on the console: with it a
 patch could read the whole SD card, other games' logins included. Names are plain ASCII, at most 122 characters, and no part of one ends in a dot
@@ -110,9 +110,11 @@ it announces itself, and goes 90 s after it stops.
 - **Automatic** is the closest official server that answers, as on the PC, and the closest of the others when no official one does.
   How far one is, is the middle of three connections to its address, and nothing is sent. The app looks again each time it opens, and
   measures 50 servers at most: the one in use, then the official ones.
-- **Official** means run by the mod's makers. A server announces itself signed with a secret of the app, and the directory
-  marks it (`official`) for that game alone. Anybody can host a community server, but without the secret it never gets the mark. A secret belongs on the
-  server only, never in a patch or in public code.
+- **Official** means run by the mod's makers. An app has one secret, the same on all of its makers' servers. A server announces itself signed with it, and
+  the directory marks it (`official`) for that game alone, wherever it runs. Anybody can host a community server, but without the secret it never gets the
+  mark. The secret belongs on those servers only, never in a patch or in public code.
+- **A server has to look at the `game` of a pass itself,** and let in its own app's short name alone. Infinity doesn't know where an app's servers are, so
+  it can't keep its passes to them.
 - **A server the player picked stays** until they pick another, also when it is slow, silent or out of the directory. So does the last one when the
   directory can't be reached. The choice is kept in `config/infinity/servers.txt`, also when the patch is removed.
 - **A patch with `login` plays only on servers that take Infinity's accounts.** The others are shown as "Own accounts" and can't be picked.
@@ -140,7 +142,7 @@ the game with a key that is on no server (the documentation of Infinity's Identi
 
 - The app never offers a version below the highest that was installed, also not when that one is
   taken back. It remembers it for each app and game in `config/infinity/versions.txt`. A player who never had the patch isn't covered by this.
-- **Only its own app takes a patch back.** Two apps can offer the same file, so the app goes by the app's id and the file's hash together. A patch that
+- **Only its own app takes a patch back.** Two apps can offer the same file, so the app goes by the app's short name and the file's hash together. A patch that
   the player added by a link belongs to no app: there the hash alone is enough for the warning, whoever withdrew the file.
 
 The app gets the list again before it turns anything on, and then:
