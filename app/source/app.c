@@ -20,10 +20,10 @@
 #include <string.h>
 
 typedef enum { PHASE_START, PHASE_OUT, PHASE_SIGNING, PHASE_IN } Phase;
-typedef enum { JOB_NONE, JOB_START, JOB_SIGN_IN, JOB_SIGN_OUT, JOB_LOOK, JOB_LIST, JOB_TURN_ON, JOB_ADD, JOB_UPDATE, JOB_INSTALL, JOB_REPLACE, JOB_REMOVE, JOB_SERVERS, JOB_PICK } Job;
+typedef enum { JOB_NONE, JOB_START, JOB_SIGN_IN, JOB_SIGN_OUT, JOB_LOOK, JOB_LIST, JOB_TURN_ON, JOB_AGREED, JOB_ADD, JOB_UPDATE, JOB_INSTALL, JOB_REPLACE, JOB_REMOVE, JOB_SERVERS, JOB_PICK } Job;
 typedef enum { ON_GAMES, ON_GAME, ON_LIST, ON_ITEM, ON_SERVERS } Place;   // the games; of one game: the page of the patch it uses, its patches, one that it doesn't use, its servers
 typedef enum { LIST_NONE, LIST_FRESH, LIST_OLD, LIST_TOO_NEW } ListState;
-typedef enum { ASK_NONE, ASK_TELL, ASK_USE, ASK_REPLACE, ASK_REMOVE, ASK_SIGN_OUT } Ask;
+typedef enum { ASK_NONE, ASK_TELL, ASK_COMMUNITY, ASK_USE, ASK_REPLACE, ASK_REMOVE, ASK_SIGN_OUT } Ask;
 typedef enum { GAME_NONE, GAME_READY, GAME_VERSION, GAME_CHANGED, GAME_UNREADABLE } GameState;
 
 typedef struct {
@@ -51,6 +51,9 @@ typedef struct {
     int game, update;       // update: from where the game's patch came from
     char by[64];            // from Infinity's list: the developer
 } Found;
+
+// What the player is told about every patch that isn't by somebody whom Infinity trusts.
+#define AT_OWN_RISK "We don't check it, and we take no responsibility for what it contains or does. If you install it, you do so at your own risk."
 
 enum { USED = -1 };   // in a view: the patch that the game uses, when the list doesn't have it
 
@@ -83,7 +86,8 @@ static struct {
     int nitems, *view, nview, picked;   // view: the patches of the selected game, as places in items or USED
     ListState list;
     uint32_t list_ms;
-    char app[64], app_title[17];    // what JOB_TURN_ON is about
+    char app[64], app_title[17];    // what JOB_TURN_ON and JOB_AGREED are about
+    char maker[64];                 // whose patch ASK_COMMUNITY is about
     Server *servers;                // of the game servers_id in the directory. Only the worker changes them
     int nservers, servers_fresh, no_directory, no_server;   // fresh: the directory answered. no_directory: nobody is there, so the other games don't wait for it too.
                                     // no_server: a game has none yet
@@ -401,7 +405,7 @@ static void take_back(void) {
 }
 
 // ---- the player's sign-in, for the patches that play as them
-// A patch gets a key that plays one app and does nothing else. For one from the list it is the app that Infinity approved it for. One that was added
+// A patch gets a key that plays one app and does nothing else. For one from the list it is the app that has it there. One that was added
 // by its link names its app itself, and anybody can write any app into a file: so the server gives a key only to that app's developer and
 // its testers. A build for a server from before such keys (--keep-device-key) shares the player's own with the patches by link.
 #ifdef INF_KEEP_DEVICE_KEY
@@ -778,6 +782,8 @@ static void put_on(int replace) {
     UNLOCK;
 }
 
+static int own_system(void) { return !A.info.is_atmosphere || !A.info.emummc; }
+
 // Why this patch can't be used here: 0 and the reason.
 static int suits(const Found *f, int update, char *why, size_t cap) {
     char versions[180];
@@ -796,7 +802,8 @@ static int suits(const Found *f, int update, char *why, size_t cap) {
 
 // Gets the patch behind a link. update: the game that has it already, -1 for a new one, which the player is asked about.
 // want: what Infinity's list says it is, NULL for a link of the player's own. Any other file than that is refused unopened.
-static void fetch(const char *link, int update, const ListItem *want) {
+// agreed: the player just took it at their own risk.
+static void fetch(const char *link, int update, const ListItem *want, int agreed) {
     char zip[FSX_PATH], why[400] = "", host[80];
     Found f;
     memset(&f, 0, sizeof f);
@@ -820,7 +827,7 @@ static void fetch(const char *link, int update, const ListItem *want) {
     if (want && (!fsx_hash(zip, hash) || strcmp(hash, want->patch.hash))) {
         drop_zip();
         sys_log("patch: %s isn't the file on the list", want->patch.app);
-        announce("This isn't the approved file", "The file on %s was changed since Infinity approved %s. The app didn't open it, and nothing was changed.", host, want->patch.name);
+        announce("This isn't the file on the list", "The file on %s was changed since %s was put on Infinity's list. The app didn't open it, and nothing was changed.", host, want->patch.name);
         return;
     }
     int ok = patch_read(zip, &f.patch, why, sizeof why);
@@ -841,7 +848,8 @@ static void fetch(const char *link, int update, const ListItem *want) {
     }
     // An update is what the player asked for already, unless it takes something back or wants more than before.
     const Patch *now = &A.status[f.game].patch;
-    const int ask = update < 0 || upd_semver_older(f.patch.version, now->version) || (f.patch.login && !now->login);
+    // Nor does somebody who just said yes to it have to say it again, unless it takes another patch's place.
+    const int ask = update < 0 ? !agreed || A.status[f.game].state != GAME_NONE : upd_semver_older(f.patch.version, now->version) || (f.patch.login && !now->login);
     LOCK;
     A.found = f;
     if (ask) A.ask = ASK_USE;
@@ -850,7 +858,7 @@ static void fetch(const char *link, int update, const ListItem *want) {
 }
 
 // Turns a patch of the list on, or brings it up to date. The list is asked again first, for the app may have been open for days.
-static void from_list(const char *app, const char *title) {
+static void from_list(const char *app, const char *title, int agreed) {
     ListItem want;
     char why[240] = "";
     const int fresh = load_list(), g = game_of(title);
@@ -866,7 +874,7 @@ static void from_list(const char *app, const char *title) {
     if (newer_app) {
         announce("The app is too old", "Infinity's list needs a newer version of this app. What is installed stays as it is.");
     } else if (!fresh) {
-        announce("Infinity can't be reached", "Its list says which file is the approved one, so the app needs it for this. Check the console's internet connection and try again.");
+        announce("Infinity can't be reached", "Its list says which file is the right one, so the app needs it for this. Check the console's internet connection and try again.");
     } else if (k < 0) {
         announce("Not on the list now", "Infinity's list has no patch from this app for %s now. Nothing was changed.", A.games[g].name);
     } else if (update >= 0 && s.state == GAME_READY && !strcmp(s.patch.hash, want.patch.hash)) {
@@ -879,9 +887,23 @@ static void from_list(const char *app, const char *title) {
         note(TONE_GOOD, "You have the newest version.");
         A.news = 1;
         UNLOCK;
+    } else if (!want.verified && !own_system() && patch_fits(&want.patch, A.games[g].version) && !list_agreed(app, want.developer)) {
+        LOCK;
+        memcpy(A.app, want.patch.app, sizeof A.app);
+        memcpy(A.app_title, want.patch.title, sizeof A.app_title);
+        memcpy(A.maker, want.developer, sizeof A.maker);
+        snprintf(A.ask_text, sizeof A.ask_text, "%s is made by %s, not by Infinity. " AT_OWN_RISK, want.patch.name, want.developer[0] ? want.developer : "somebody");
+        A.ask = ASK_COMMUNITY;
+        UNLOCK;
+        sys_log("community: %s by %s, asked", app, want.developer);
     } else {
-        fetch(want.link, update, &want);
+        fetch(want.link, update, &want, agreed);
     }
+}
+
+static void agreed_to(const char *app, const char *title, const char *maker) {
+    if (!list_agree(app, maker)) announce("The SD card can't be written", "So nothing was installed. Check the card.");
+    else from_list(app, title, 1);
 }
 
 static void signed_change(const SignState *s, void *user) {
@@ -1026,8 +1048,9 @@ static int SDLCALL work(void *user) {
         }
         const Job job = A.job;
         const int i = A.at, stop = A.stop;
-        char link[LINK_SIZE], app[64], title[17], pick[SRV_ADDRESS];
+        char link[LINK_SIZE], app[64], title[17], maker[64], pick[SRV_ADDRESS];
         memcpy(pick, A.pick, sizeof pick);
+        memcpy(maker, A.maker, sizeof maker);
         snprintf(link, sizeof link, "%s", job == JOB_UPDATE ? A.status[i].link : A.typed);
         snprintf(app, sizeof app, "%s", job == JOB_UPDATE ? A.status[i].patch.app : A.app);
         snprintf(title, sizeof title, "%s", job == JOB_UPDATE ? A.games[i].title : A.app_title);
@@ -1041,9 +1064,10 @@ static int SDLCALL work(void *user) {
         if (job == JOB_SIGN_OUT) do_sign_out();
         if (job == JOB_LOOK) look_at_all();
         if (job == JOB_LIST) look_again();
-        if (job == JOB_ADD) fetch(link, -1, NULL);
-        if (job == JOB_TURN_ON || (job == JOB_UPDATE && app[0])) from_list(app, title);
-        else if (job == JOB_UPDATE) fetch(link, i, NULL);
+        if (job == JOB_ADD) fetch(link, -1, NULL, 0);
+        if (job == JOB_AGREED) agreed_to(app, title, maker);
+        if (job == JOB_TURN_ON || (job == JOB_UPDATE && app[0])) from_list(app, title, 0);
+        else if (job == JOB_UPDATE) fetch(link, i, NULL, 0);
         if (job == JOB_INSTALL || job == JOB_REPLACE) put_on(job == JOB_REPLACE);
         if (job == JOB_REMOVE) do_remove(i);
         if (job == JOB_SERVERS) A.no_directory = 0, settle(i);
@@ -1250,8 +1274,6 @@ static void fill_page(UiView *v, int i) {   // the page of one game: which patch
     v->rows[v->nrows - 1].small = 1;
 }
 
-static int own_system(void) { return !A.info.is_atmosphere || !A.info.emummc; }
-
 static void fill_offer_page(UiView *v, int k) {   // the page of a patch that the game doesn't use
     const ListItem *t = &A.items[k];
     const SysGame *g = &A.games[current()];
@@ -1259,7 +1281,7 @@ static void fill_offer_page(UiView *v, int k) {   // the page of a patch that th
     char versions[180], host[80];
     patch_versions(&t->patch, versions, sizeof versions);
     link_host(t->link, host, sizeof host);
-    snprintf(v->page_version, sizeof v->page_version, "By %s%s", t->developer, t->verified ? "  \xC2\xB7  verified developer" : "");
+    snprintf(v->page_version, sizeof v->page_version, "By %s%s", t->developer, t->verified ? "  \xC2\xB7  trusted developer" : "  \xC2\xB7  community mod");
     snprintf(v->text, sizeof v->text, "%s", t->about);
     row(v, "For", "%s", g->name);
     if (t->authors[0]) row(v, "Made by", "%s", t->authors);
@@ -1394,6 +1416,7 @@ static void build(UiView *v) {   // with the lock
         }
     }
     if (A.ask == ASK_TELL) question(v, A.ask_title, "OK", "", "%s", A.ask_text);
+    if (A.ask == ASK_COMMUNITY) question(v, "This is a community mod", "Install at my own risk", "Cancel", "%s", A.ask_text);
     if (A.ask == ASK_REMOVE) {
         const int listed = A.status[A.asked].patch.app[0] != 0;
         question(v, listed ? "Turn this patch off?" : "Remove this patch?", listed ? "Turn off" : "Remove", "Cancel",
@@ -1424,13 +1447,13 @@ static void build(UiView *v) {   // with the lock
         if (gone >= 0) n += (size_t)snprintf(more + n, sizeof more - n, "Infinity took this file back: %.200s\n", A.items[gone].about);
         if (f->patch.login && f->by[0]) snprintf(more + n, sizeof more - n, "It plays as you, with a key for this patch alone.\n");
         else if (f->patch.login && OWN_LOGIN) snprintf(more + n, sizeof more - n, "It plays as you: it gets your Infinity sign-in.\n");
-        else if (f->patch.login) snprintf(more + n, sizeof more - n, "Infinity hasn't approved it, so it only signs in the app's developer and testers.\n");
+        else if (f->patch.login) snprintf(more + n, sizeof more - n, "It isn't from Infinity's list, so it only signs in the app's developer and testers.\n");
         if (f->by[0]) snprintf(host, sizeof host, "%.60s, on Infinity's list", f->by);
         question(v, f->update ? "Use this version?" : has ? "Use this patch instead?" : f->by[0] ? "Turn this patch on?" : "Add this patch?",
                  f->update || has ? "Use it" : f->by[0] ? "Turn on" : "Add it", "Cancel",
-                 "%s %s\nFor %s\n%s %s\n%s%s\n\n%sA patch's code runs inside your game. Only use patches from people you trust.",
+                 "%s %s\nFor %s\n%s %s\n%s%s\n\n%sA patch's code runs inside your game. %s",
                  f->patch.name, f->patch.version, A.games[f->game].name, f->by[0] ? "By" : "From", host,
-                 patch_print(&f->patch, print) ? "Signed with key " : "Nobody signed it", print, more);
+                 patch_print(&f->patch, print) ? "Signed with key " : "Nobody signed it", print, more, f->by[0] ? "Only use patches from people you trust." : AT_OWN_RISK);
     }
 }
 
@@ -1440,6 +1463,7 @@ static void answer(int yes) {   // with the lock
     A.ask = ASK_NONE;
     if (!yes && (ask == ASK_USE || ask == ASK_REPLACE)) drop_zip();
     if (!yes) return;
+    if (ask == ASK_COMMUNITY) start_job(JOB_AGREED, 0);
     if (ask == ASK_USE) start_job(JOB_INSTALL, 0);
     if (ask == ASK_REPLACE) start_job(JOB_REPLACE, 0);
     if (ask == ASK_REMOVE) start_job(JOB_REMOVE, A.asked);

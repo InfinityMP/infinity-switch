@@ -407,11 +407,20 @@ static int reach(const char *app, const char *title, const char *version) {
 
 static int is_title(const char *title) { return !strcmp(title, TITLE); }
 
+int seal_needed;   // INF_SEAL_NEEDED here
+
 static void test_list(void) {
     char why[200];
     ListItem *list = NULL;
     Patch p;
     int n = read_list("list.json", &list);
+    // While no seal is needed, one entry more is there: the good one that has none.
+    CHECK(n == 8 && list_find(list, n, "noseal", TITLE) >= 0 && list_find(list, n, "examplemp", TITLE) == 0);
+    free(list);
+    CHECK(read_list("sample-refuse.json", &list) == 1);   // "an empty seal"
+    free(list);
+    seal_needed = 1;
+    n = read_list("list.json", &list);
     // Of the wrong entries none is there, and the right ones beside them are.
     if (!CHECK(n == 7)) {
         printf("   %d entries\n", n);
@@ -499,6 +508,16 @@ static void test_list(void) {
     CHECK(seal_by(SAMPLE_KEY, "starblazer", "0.8.0", file, 612, "0123456789ABCDEF", sample) && seal_ok("starblazer", "0.8.0", file, 612, "0123456789ABCDEF", sample));
     CHECK(!seal_by(RELEASE_KEY, "starblazer", "0.8.0", file, 612, "0123456789ABCDEF", sample) && !seal_by("", "starblazer", "0.8.0", file, 612, "0123456789ABCDEF", sample));
     CHECK(!seal_ok("starblazer", "0.8.0", file, 612, "0123456789abcdef", sample) && !seal_ok("starblazer", "0.8.0", file, -612, "0123456789ABCDEF", sample));
+
+    // Which developer's patches of which app the player took at their own risk.
+    fresh("agreed");
+    CHECK(!list_agreed("examplemp", "Some Body") && list_agree("examplemp", "Some Body") && list_agreed("examplemp", "Some Body"));
+    CHECK(!list_agreed("examplemp", "Some") && !list_agreed("examplemp", "") && !list_agreed("examplemp2", "Some Body") && !list_agreed("v=1", ""));
+    CHECK(list_agree("examplemp2", "") && list_agree("examplemp", "Some Body") && list_agree("other", "Somebody Else"));
+    CHECK(list_agreed("examplemp2", "") && list_agreed("examplemp", "Some Body") && list_agreed("other", "Somebody Else"));
+    char *said = fsx_read(at("config/infinity/community.txt"), 4096, NULL);
+    CHECK(said && !strncmp(said, "v=1\nexamplemp Some Body\nexamplemp2 \nother Somebody Else\n", 56));
+    free(said);
 
     // The highest version that was here. Nothing below it is taken any more, except what takes back.
     fresh("versions");

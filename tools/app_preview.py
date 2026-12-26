@@ -120,7 +120,7 @@ def app_key(app: str) -> str:
 def build(base: str, seal: str) -> Path:
     exe, source, core = OUT / "app.exe", build_app.SOURCE, build_app.NPLN / "mod-core/src"
     defines = {"INF_VERSION": "0", "INF_LINK_START": "https://", "NPLN_PRODUCT_ID": "infinity-switch"}
-    text = "".join(f"#define {k} {json.dumps(v)}\n" for k, v in defines.items()) + build_app.seal_keys([seal]) + "#define INF_TEST_BUILD 1\n#define INF_TEST_LOOPBACK 1\n#include <stdlib.h>\n#define INF_IDENTITY getenv(\"APP_IDENTITY\")\n#define INF_DIRECTORY INF_IDENTITY\n#define INF_APP_KEY (getenv(\"APP_KEY\") ? getenv(\"APP_KEY\") : \"\")\n"
+    text = "".join(f"#define {k} {json.dumps(v)}\n" for k, v in defines.items()) + build_app.seal_keys([seal], '(getenv("SEAL_NEEDED") != NULL)') + "#define INF_TEST_BUILD 1\n#define INF_TEST_LOOPBACK 1\n#include <stdlib.h>\n#define INF_IDENTITY getenv(\"APP_IDENTITY\")\n#define INF_DIRECTORY INF_IDENTITY\n#define INF_APP_KEY (getenv(\"APP_KEY\") ? getenv(\"APP_KEY\") : \"\")\n"
     (OUT / "inf_build.h").write_text(text)
     ours = [f for f in sorted(source.glob("*.c")) if f.name != "sys_nx.c"]
     logic = [core / f for f in build_app.CORE_LOGIC + build_app.CORE_UI + ["plat_http_win.c", "plat_win.c"]]
@@ -134,8 +134,8 @@ def build(base: str, seal: str) -> Path:
     return exe
 
 
-def play(exe: Path, card: Path, script: str, identity: str) -> str:
-    env = {**os.environ, "APP_IDENTITY": identity, "PATH": f"{UCRT / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+def play(exe: Path, card: Path, script: str, identity: str, more: dict | None = None) -> str:
+    env = {**os.environ, **(more or {}), "APP_IDENTITY": identity, "PATH": f"{UCRT / 'bin'}{os.pathsep}{os.environ['PATH']}"}
     r = subprocess.run([str(exe), card.as_posix(), (build_app.ROOT / "app/romfs").as_posix(), r"C:\Windows\Fonts\segoeui.ttf", OUT.as_posix(), script],
                        env=env, capture_output=True, text=True, encoding="utf-8", timeout=100)
     if r.returncode:
@@ -167,7 +167,7 @@ def main() -> int:
     class Card:
         """One made-up console's SD card. The app saves pictures under the names after '='."""
         def __init__(self, name: str, like: "Card | None" = None, identity: str = base) -> None:
-            self.identity = identity
+            self.identity, self.env = identity, {}
             self.root = OUT / "cards" / name
             shutil.copytree(like.root, self.root) if like else self.root.mkdir(parents=True)
             self.contents, self.state = self.root / "atmosphere/contents", self.root / "config/infinity"
@@ -175,7 +175,7 @@ def main() -> int:
             self.login = self.contents / KART / "romfs/infinity/login.txt"
 
         def play(self, script: str) -> str:
-            return play(exe, self.root, script, self.identity)
+            return play(exe, self.root, script, self.identity, self.env)
 
         def record(self, title: str = KART) -> str:
             path = self.state / f"installed/{title}.txt"
@@ -366,7 +366,7 @@ def main() -> int:
         c.play("w + w")
         check("without the directory a patch gets no server, and one as soon as it is there", c.kart.is_file() and not was_there and file.read_bytes() == chosen("https://ms40.late.example", "Late"))
 
-    def by_link(_: Card) -> None:   # the sign-in of a patch that nobody approved
+    def by_link(_: Card) -> None:   # the sign-in of a patch that isn't from the list
         c = Community("by-link")
         file = f"{files}/by-link"
         both = "0100ABCD00060000"
@@ -392,12 +392,12 @@ def main() -> int:
         check("and isn't asked about any more", tests("turbokartmp") == 3)
         c.play(f"w k:{file}/nameless.zip Y w A w =link-nameless + w")
         check("one that names no app gets none, and loses the one before it", c.kart.read_bytes() == third_ and not c.login.exists())
-        # An app has one key here. Its approved patch and its developer's own, each for another game, have the same.
+        # An app has one key here. Its patch of the list and its developer's own, each for another game, have the same.
         c.play(f"w k:{file}/tested.zip Y w A w =link-tested A A =link-tested-page + w")
         other = c.contents / both / "romfs/infinity/login.txt"
         check("a tester's patch gets a key", key("starkartmp") in c.login.read_text() and tests("starkartmp") == 1)
         c.play("w D A w A A w A w + w")
-        check("an approved patch of that app for another game brings both a new one, made for testing", other.read_text() == c.login.read_text() and key("starkartmp") in other.read_text() and c.keys("starkartmp") == 1 and tests("starkartmp") == 2)
+        check("a patch of the list, of that app and for another game, brings both a new one, made for testing", other.read_text() == c.login.read_text() and key("starkartmp") in other.read_text() and c.keys("starkartmp") == 1 and tests("starkartmp") == 2)
         Server.deaf.add(c.name)
         c.login.unlink()
         c.play("w =link-no-answer + w")
@@ -430,7 +430,7 @@ def main() -> int:
             path = self.zip(app, version)
             patch(f"{self.name}/{path.name}", module, version, title, mod, versions, login, key, servers)
             data = path.read_bytes()
-            return {"state": "ok", "app": app, "name": mod, "about": f"{mod} plays on servers of its own.", "developer": "Some Body", "verified": False, "picture": "", "gameId": title,
+            return {"state": "ok", "app": app, "name": mod, "about": f"{mod} plays on servers of its own.", "developer": "Some Body", "verified": True, "picture": "", "gameId": title,
                     "gameVersions": list(versions), "version": version, "patchFormat": 1, "url": f"{files}/{self.name}/{path.name}", "size": len(data),
                     "sha256": hashlib.sha256(data).hexdigest(), "signer": make_patch.public(key), "login": login, "servers": servers, "approved": 1798070400, **more}
 
@@ -448,7 +448,7 @@ def main() -> int:
         star = c.offer("starkartmp", "StarKartMP", first, verified=True, developer="PlayerOne", picture=picture("#8a6bff"),
                        about="Races for up to twelve players, with everybody who plays StarKartMP on a PC. Friends join each other's rooms, and the results count for the season. New cups arrive "
                              "every month, and there is a server for each part of the world, so that nobody waits for long.", authors=[{"name": "Ann", "link": ""}, {"name": "PlayerOne", "link": ""}])
-        turbo = c.offer("turbokartmp", "TurboKartMP", second_, "2.0.0", key=stranger, picture=picture("#ff40b8"))
+        turbo = c.offer("turbokartmp", "TurboKartMP", second_, "2.0.0", key=stranger, picture=picture("#ff40b8"), verified=False)
         dungeon = c.offer("dungeonmp", "DungeonMP", third_, title=DUNGEON, versions=("2.7.7",), login=False, picture=picture("#2fe0ff"))
         old = c.offer("oldracermp", "OldRacerMP", first, title="0100ABCD00050000", versions=("3.0.5",))
         away = c.offer("nobodymp", "NobodyMP", first, title="0100ABCD00990000", picture="f" * 64)
@@ -485,8 +485,8 @@ def main() -> int:
         c.play("w A w D A A w A w + w")
         check("and the other way round", c.kart.read_bytes() == first and app_key("starkartmp") in c.login.read_text())
 
-    def approved() -> None:   # only the approved file, only from the same signer
-        c = Community("approved")
+    def exact() -> None:   # only the file on the list, only from the same signer
+        c = Community("exact")
         c.publish(c.offer("starkartmp", "StarKartMP", first, picture="e" * 64))
         c.play("w A , w A w A A w A w =only-one + w")
         check("a picture that isn't there is only missing", c.kart.is_file() and not (c.state / f"pictures/{'e' * 64}.png").exists())
@@ -496,7 +496,7 @@ def main() -> int:
         for name, changed in (("same-size", data[:-1] + bytes([data[-1] ^ 1])), ("longer", data + b"x")):
             path.write_bytes(changed)
             text = c.play(f"w =update-there-{name} A A w =swapped-{name} A w + w")
-            check(f"a file that was swapped after its approval is refused ({name})", "starkartmp-0.2.0.zip -> 200" in text and c.kart.read_bytes() == first and "version=0.1.0\n" in c.record())
+            check(f"a file that was swapped behind its link is refused ({name})", "starkartmp-0.2.0.zip -> 200" in text and c.kart.read_bytes() == first and "version=0.1.0\n" in c.record())
         path.write_bytes(data)
         for what, wrong in (("version", {"version": "0.2.1"}), ("game versions", {"gameVersions": ["4.0.1", "4.0.2"]}), ("sign-in", {"login": False}), ("signature", {"signer": make_patch.public(stranger)}), ("servers", {"servers": "othermp"})):
             c.publish({**good, **wrong})
@@ -504,10 +504,10 @@ def main() -> int:
             check(f"an entry that says something else than its zip is refused ({what})", f"about its {what}" in text and c.kart.read_bytes() == first)
         c.publish(c.offer("starkartmp", "StarKartMP", third_, "0.2.5", key=stranger))
         text = c.play("w A A w =list-other-signer A w + w")
-        check("an update that somebody else signed is refused, approved or not", "isn't signed by the one" in text and c.kart.read_bytes() == first)
+        check("an update that somebody else signed is refused, on the list or not", "isn't signed by the one" in text and c.kart.read_bytes() == first)
         c.publish(good)
         c.play("w A A w =list-updated + w")
-        check("an approved update is installed", c.kart.read_bytes() == second_ and "version=0.2.0\n" in c.record() and "app=starkartmp\n" in c.record())
+        check("an update of the list is installed", c.kart.read_bytes() == second_ and "version=0.2.0\n" in c.record() and "app=starkartmp\n" in c.record())
 
     def other_version() -> None:   # the newest patch is for a game version that this console doesn't have
         c = Community("other-version")
@@ -590,8 +590,38 @@ def main() -> int:
         c.play("w - A w + w")
         check("signing out takes its key off the card", was_on and c.kart.is_file() and not c.login.exists())
 
-    def seals() -> None:   # somebody has Infinity's server, and not the owner's key
+    def community() -> None:   # patches of developers whom Infinity doesn't trust, which nobody looked at
+        c = Community("community")
+        theirs = lambda module, version, **more: c.offer("starkartmp", "StarKartMP", module, version, verified=False, **{"seal": "", **more})
+        c.publish(theirs(first, "0.1.0"), c.offer("dungeonmp", "DungeonMP", third_, title=DUNGEON, versions=("2.7.7",), login=False, seal=""))
+        asked = lambda text: text.count("log: community: ")
+        text = c.play("w A , w A A =community-page A w =community-ask B w + w")
+        check("a community mod isn't even fetched before the player took the risk", " 2 entries" in text and asked(text) == 1 and not fetched(text) and not c.kart.exists() and not (c.state / "community.txt").exists())
+        text = c.play("w A A A w A w =community-on + w")
+        check("then it is on, without a second question", fetched(text) == 1 and c.kart.read_bytes() == first and app_key("starkartmp") in c.login.read_text())
+        text = c.play("w D A A A w =trusted-ask A w + w")
+        check("a trusted developer's patch comes without that question", not asked(text) and c.dungeon.read_bytes() == third_ and "dungeonmp" not in (c.state / "community.txt").read_text())
+        c.publish(theirs(second_, "0.2.0"))
+        text = c.play("w A A w + w")
+        check("nor is it asked again for the same app and developer", not asked(text) and c.kart.read_bytes() == second_)
+        c.publish(theirs(third_, "0.3.0", developer="Somebody Else"))
+        text = c.play("w A A w =community-other-developer B w + w")
+        check("but it is for another developer", asked(text) == 1 and not fetched(text) and c.kart.read_bytes() == second_)
+        c.play("w A A w A w + w")
+        check("whose update comes with the yes", c.kart.read_bytes() == third_)
+        c.publish(theirs(first, "0.4.0", versions=("4.0.2",), developer="A Third"))
+        text = c.play("w A A w A w + w")
+        check("nobody is asked about one that doesn't fit the game", not asked(text) and "is for version 4.0.2" in text and "A Third" not in (c.state / "community.txt").read_text())
+        turbo = c.offer("turbokartmp", "TurboKartMP", second_, "2.0.0", verified=False, seal="")
+        c.publish(theirs(third_, "0.3.0", developer="Somebody Else"), turbo)
+        text = c.play("w A w D A A w A w =community-instead B w + w")
+        check("one that takes another's place says so too", asked(text) == 1 and fetched(text) == 1 and c.kart.read_bytes() == third_)
+        c.publish({**turbo, "seal": app_test.sealed(turbo, stranger)["seal"]})
+        check("a seal that is there has to be good all the same", " 0 entries" in c.play("w + w"))
+
+    def seals() -> None:   # for when seals are needed again: somebody has Infinity's server, and not the owner's key
         c = Community("seals")
+        c.env = {"SEAL_NEEDED": "1"}
         star, turbo = c.offer("starkartmp", "StarKartMP", second_, "0.2.0"), c.offer("turbokartmp", "TurboKartMP", third_, "2.0.0")
         c.publish(star, {**turbo, "seal": ""}, app_test.sealed(c.offer("dungeonmp", "DungeonMP", third_, title=DUNGEON, versions=("2.7.7",), login=False), stranger))
         text = c.play("w A , w =unsealed A w A A w A w + w")
@@ -622,7 +652,7 @@ def main() -> int:
         path.unlink()
 
     with ThreadPoolExecutor(10) as pool:
-        jobs = [pool.submit(part) for part in (browse, others, approved, other_version, refused, taken_back, unreachable, any_accounts, seals)]
+        jobs = [pool.submit(part) for part in (browse, others, exact, community, other_version, refused, taken_back, unreachable, any_accounts, seals)]
         card = pool.submit(basics).result()
         parts = (updates, more_updates, unusable, another, before_links, own_system, sign_out, choose_server, no_directory, other_accounts, by_link)
         jobs += [pool.submit(part, copy) for part, copy in [(part, Card(part.__name__, card)) for part in parts]]

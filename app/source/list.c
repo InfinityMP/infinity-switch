@@ -68,7 +68,7 @@ static int read_offer(const char *v, ListItem *t) {
     if (nxj_get(v, "servers") && (!nxj_str(nxj_get(v, "servers"), p->servers, sizeof p->servers) || (p->servers[0] && !srv_id_ok(p->servers)))) return 0;   // "": no choice
     if (!nxj_str(nxj_get(v, "url"), link, sizeof link) || !link_read(link, t->link)) return 0;
     if (!nxj_int(nxj_get(v, "size"), &t->size) || t->size < 1 || t->size > PATCH_MAX) return 0;
-    if (!nxj_str(nxj_get(v, "gameId"), game, sizeof game) || !nxj_str(nxj_get(v, "seal"), seal, sizeof seal) || !seal_ok(p->app, p->version, p->hash, t->size, game, seal)) return 0;
+    if (!nxj_str(nxj_get(v, "gameId"), game, sizeof game) || !nxj_str(nxj_get(v, "seal"), seal, sizeof seal) || !seal_passes(p->app, p->version, p->hash, t->size, game, seal)) return 0;
     nxj_bool(nxj_get(v, "verified"), &t->verified);
     read_line(nxj_get(v, "developer"), t->developer, sizeof t->developer);
     read_authors(nxj_get(v, "authors"), t);
@@ -209,6 +209,31 @@ int list_drop_older(ListItem *list, int n) {
         }
     free(text);
     return left;
+}
+
+// ---- the community mods that the player said yes to: "<app> <developer>" lines
+#define AGREED "config/infinity/community.txt"
+enum { AGREED_MAX = 64 * 1024, AGREED_LINE = 140 };
+
+int list_agreed(const char *app, const char *developer) {
+    char path[FSX_PATH], want[AGREED_LINE], *text = inst_path(path, FSX_PATH, AGREED) ? fsx_state_read(path, AGREED_MAX) : NULL;
+    int found = 0;
+    snprintf(want, sizeof want, "%s %s", app, developer);
+    for (char *line = text ? strtok(text, "\n") : NULL; line && !found; line = strtok(NULL, "\n")) found = !strcmp(line, want);
+    free(text);
+    return found;
+}
+
+int list_agree(const char *app, const char *developer) {
+    char path[FSX_PATH];
+    if (list_agreed(app, developer)) return 1;
+    if (!inst_path(path, FSX_PATH, AGREED)) return 0;
+    char *old = fsx_state_read(path, AGREED_MAX - AGREED_LINE), *text = malloc((old ? strlen(old) : 4) + AGREED_LINE + 1);
+    if (text) sprintf(text, "%s%.63s %.63s\n", old ? old : "v=1\n", app, developer);
+    const int ok = text && fsx_mkdirs(path) && fsx_state_write(path, text);
+    free(text);
+    free(old);
+    return ok;
 }
 
 int list_picture_ok(const void *data, size_t n) {

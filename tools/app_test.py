@@ -127,9 +127,12 @@ def make_list(signer: str, data: bytes, seal: Ed25519PrivateKey) -> None:
         {"gameVersions": [str(i) for i in range(9)]}, {"version": "1"}, {"version": "1.0.0+2"}, {"name": ""}, {"name": "a\nfile=x"}, {"login": "yes"}, {"app": "../devices"}, {"app": ""}, {"gameId": None}, {"gameId": 7}, {"servers": "Example"}, {"servers": 1}, {"app": "third_mp-1"}, {"app": "ab"}, {"app": "a" * 25}, {"app": "Capitals"}))]
     fine = sealed({**good, "app": "unsealed"}, seal)
     unsealed = [{k: v for k, v in fine.items() if k != "seal"}, *({**fine, **change} for change in (
-        {"seal": ""}, {"seal": None}, {"seal": 7}, {"seal": fine["seal"] + "A"}, {"seal": fine["seal"][:-1]}, {"seal": fine["seal"] + "="}, {"seal": " " + fine["seal"][1:]},
+        {"seal": None}, {"seal": 7}, {"seal": fine["seal"] + "A"}, {"seal": fine["seal"][:-1]}, {"seal": fine["seal"] + "="}, {"seal": " " + fine["seal"][1:]},
         {"version": "1.2.1"}, {"size": len(data) + 1}, {"sha256": "0" * 64}, {"gameId": "0100ABCD00010000"}, {"app": "unsealed2"})),
-                sealed({**good, "app": "unsealed"}, Ed25519PrivateKey.generate()), sealed({**good, "app": "unsealed"}, seal, "pc")]
+                sealed({**good, "app": "unsealed"}, Ed25519PrivateKey.generate()), sealed({**good, "app": "unsealed"}, seal, "pc"),
+                # Without a seal: the first is taken while none is needed, the others never.
+                {**fine, "seal": "", "app": "noseal"}, *({**fine, "seal": "", "app": "noseal2", **change} for change in (
+                    {"app": "Capitals"}, {"app": "ab"}, {"app": "a" * 25}, {"app": "no_seal"}, {"version": "1.0.0+2"}, {"sha256": "A" * 64}, {"signer": ""}, {"url": "http://files.example/x.zip"}, {"size": 0}))]
     homebrew = {k: v for k, v in good.items() if k != "gameId"} | {"app": "homebrewmp", "kind": "homebrew"}   # one that this app doesn't know yet
     gone = [{"state": "withdrawn", "scope": "version", "app": "backmp", "name": "BackMP", "gameId": "0100ABCD00010000", "sha256": ["b" * 64, "c" * 64, "x"], "reason": "It breaks saved games."},
             {"state": "paused", "scope": "app", "app": "pausedmp", "name": "PausedMP", "reason": "Later."}, {"state": "withdrawn", "scope": "app", "app": "gonemp", "name": "GoneMP", "reason": "Asked to."},
@@ -174,7 +177,7 @@ def main() -> int:
     if build_app.SEAL_KEYS != list(dict.fromkeys(build_app.SEAL_KEYS)) or not build_app.SEAL_KEYS or SAMPLE_KEY in build_app.SEAL_KEYS:
         sys.exit("app_test: build_app.py's SEAL_KEYS are wrong")
     # Two keys, as while one is being changed for another: NPLN's samples are by the second.
-    (OUT / "inf_build.h").write_text(build_app.seal_keys([make_patch.public(seal), SAMPLE_KEY]) + f'#define SAMPLE_KEY "{SAMPLE_KEY}"\n#define RELEASE_KEY "{build_app.SEAL_KEYS[0]}"\n')
+    (OUT / "inf_build.h").write_text(build_app.seal_keys([make_patch.public(seal), SAMPLE_KEY], "seal_needed") + f'extern int seal_needed;\n#define SAMPLE_KEY "{SAMPLE_KEY}"\n#define RELEASE_KEY "{build_app.SEAL_KEYS[0]}"\n')
     exe = OUT / "app_test.exe"
     core = Path(a.npln) / "mod-core" / "src"
     source = build_app.ROOT / "app" / "source"

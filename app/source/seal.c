@@ -18,12 +18,15 @@ static int only(const char *s, size_t least, size_t most, const char *letters) {
     return n >= least && n <= most && strspn(s, letters) == n;
 }
 
+// Nothing in a field can pass for another line or part of the text.
+static int plain(const char *app, const char *version, const char *hash, int64_t size, const char *target) {
+    return only(app, 3, 24, SMALL DIGITS) && only(version, 1, 47, SMALL LARGE DIGITS ".-") && only(hash, 64, 64, "abcdef" DIGITS) && only(target, 1, 24, SMALL LARGE DIGITS "-") && size >= 0;
+}
+
 int seal_by(const char *key, const char *app, const char *version, const char *hash, int64_t size, const char *target, const char *seal) {
     char text[320];
     uint8_t k[33], s[65];
-    // Nothing in a field can pass for another line or part of the text.
-    if (!only(app, 3, 24, SMALL DIGITS) || !only(version, 1, 47, SMALL LARGE DIGITS ".-") || !only(hash, 64, 64, "abcdef" DIGITS) || !only(target, 1, 24, SMALL LARGE DIGITS "-") || size < 0)
-        return 0;
+    if (!plain(app, version, hash, size, target)) return 0;
     const int n = snprintf(text, sizeof text, "infinity seal 1\nswitch\n%s\n%s\n%s  %lld  %s\n", app, version, hash, (long long)size, target);
     return n > 0 && (size_t)n < sizeof text && only(seal, 86, 86, SMALL LARGE DIGITS "-_") && upd_b64url_decode(key, k, sizeof k) == 32 && upd_b64url_decode(seal, s, sizeof s) == 64 &&
            upd_ed25519_verify(k, text, (size_t)n, s);
@@ -33,4 +36,9 @@ int seal_ok(const char *app, const char *version, const char *hash, int64_t size
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
         if (seal_by(keys[i], app, version, hash, size, target, seal)) return 1;
     return 0;
+}
+
+int seal_passes(const char *app, const char *version, const char *hash, int64_t size, const char *target, const char *seal) {
+    if (!seal[0] && !(INF_SEAL_NEEDED)) return plain(app, version, hash, size, target);
+    return seal_ok(app, version, hash, size, target, seal);
 }

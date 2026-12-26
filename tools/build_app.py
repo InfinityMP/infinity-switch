@@ -37,6 +37,9 @@ VERSION = "0.1.0"
 # The public halves of the keys that seal what Infinity approves (app/source/seal.h). A new key comes in beside the old one, which leaves once
 # everything is sealed anew. The private half is with the owner alone, on no server.
 SEAL_KEYS = ["qPZF8q1NfBZGpqx4O4G2LgqG2gxF2IuK7NbbHZ9TlOM"]
+# Whether the app takes sealed patches only. Off since 2026-12-25: Infinity approves nothing for now, so its list comes without seals, and the
+# app warns about community mods instead. A seal that is there has to be good in any case.
+SEAL_NEEDED = False
 CORE_LOGIC = ["online/nx_json.c", "updater/upd_crypto.c", "updater/upd_semver.c", "updater/upd_zip.c"]
 CORE_UI = ["infinity/inf_qr.c", "third_party/qrcodegen.c"]
 ARCH = ["-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE"]
@@ -86,12 +89,12 @@ def static_libs(names: list[str]) -> list[str]:
     # A lib is needed after everything that uses it: only its last place counts.
     return [flag for i, flag in enumerate(out) if flag not in out[i + 1:]]
 
-def seal_keys(keys: list[str]) -> str:
-    """The line for the C code."""
+def seal_keys(keys: list[str], needed: str = str(int(SEAL_NEEDED))) -> str:
+    """The lines for the C code. needed: a C expression."""
     for key in keys:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", key):
             fail(f"{key!r} is no seal key: 32 bytes as base64url, without padding")
-    return f"#define INF_SEAL_KEYS {', '.join(json.dumps(k) for k in keys)}\n"
+    return f"#define INF_SEAL_KEYS {', '.join(json.dumps(k) for k in keys)}\n#define INF_SEAL_NEEDED {needed}\n"
 
 
 def check_sources() -> None:
@@ -108,7 +111,7 @@ def main() -> int:
     ap.add_argument("--directory", default="https://beholder.infinitymp.dev", help="where the games' servers are listed")
     ap.add_argument("--app-key", default="")
     ap.add_argument("--site", default="infinitymp.dev", help="where players look after their account, as the app tells them")
-    ap.add_argument("--seal-key", action="append", help="take what this key sealed, and nothing else (--test only)")
+    ap.add_argument("--seal-key", action="append", help="the seals to take are by this key (--test only)")
     ap.add_argument("--test", action="store_true")
     ap.add_argument("--keep-device-key", action="store_true", help="a server without play keys: keep the strong key (--test only)")
     ap.add_argument("--npln", default=str(NPLN))
@@ -122,7 +125,7 @@ def main() -> int:
     if a.keep_device_key and not a.test:
         fail("--keep-device-key is for a --test build: that key can also delete the account")
     if a.seal_key and not a.test:
-        fail("the public app takes only what the owner's own key sealed: --seal-key is for a --test build")
+        fail("the public app takes no seal but the owner's: --seal-key is for a --test build")
     gcc, core = DKP / "devkitA64/bin/aarch64-none-elf-gcc.exe", Path(a.npln) / "mod-core/src"
     if not core.is_dir():
         fail(f"{core} is missing: git submodule update --init")

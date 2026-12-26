@@ -4,16 +4,17 @@ A **patch** is one zip on any website, for one game. A player gets one in two wa
 
 - **From Infinity's list.** Developers from the community put their apps on Infinity and turn on crossplay with the Switch. The app shows
   those for the games on this console, and the player turns on the ones they want.
-- **By its link.** The player types it. Nobody at Infinity has looked at that file, and nothing depends on one host.
+- **By its link.** The player types it. Nothing depends on one host.
 
-The app has no patch built in. When Infinity gets a proper notice about an app, it takes that app down.
+**Infinity doesn't check either of them** and takes no responsibility for what they contain or do. Players install them at their own risk, and the app
+says so ("Community mods" below). It has no patch built in. When Infinity gets a proper notice about an app, it takes that app down.
 
 ## In the app
 
 | The player wants to | How |
 |---|---|
 | See what there is | The list of games says it: "2 patches available". **A** on a game shows its patches |
-| Turn one on | **A** on the patch, then **A** again |
+| Turn one on | **A** on the patch, then **A** again. The first time the app says that it is a community mod |
 | Add a patch by its link | **Y** in the list of games. The zip says which game it is for |
 | See which patch a game uses | The list says it under each game. In the game's patches it is the first one, with "On". **A** opens its page: where it is from, game versions, signer, account, SHA-256 |
 | See where a game plays | The list says it under each game: `server: play.example.net · 24 ms` |
@@ -66,7 +67,7 @@ patch could read the whole SD card, other games' logins included. Names are plai
 or a space: the card drops those, so `login.txt.` would be the login. No file has the name of a folder, in capitals or not, and
 `romfs/infinity/login.txt` and `romfs/infinity/server.txt` always count as files: a patch with a folder of that name could never be removed again.
 Limits: 48 files, 64 MB. The full rules, which Infinity's site checks too,
-are in NPLN's `docs/identity-provider.md`, "Crossplay with a console".
+are in the documentation of Infinity's Identity, "Crossplay with a console".
 
 If a file on the card, the player's own or of the version before, stands where the patch needs a folder, the app says so before it changes
 anything. `tools/rule_cases.py <empty folder>` makes some 80 zips with what this app and Infinity's site should say to each;
@@ -83,7 +84,7 @@ make_patch.py show kart-0.3.0.zip
 
 **Which link:**
 
-- For Infinity's list, every version has **a link of its own, and the file behind it never changes**. What gets approved is that one file.
+- For Infinity's list, every version has **a link of its own, and the file behind it never changes**. What is on the list is that one file.
 - For players who add it by its link, **keep one link for all versions**: "Update" gets that one again. A git host's "latest release" address does it.
 
 ## The server
@@ -118,23 +119,36 @@ it announces itself, and goes 90 s after it stops.
 
 ## What the app checks with the list
 
-**Two yeses.** Infinity approves one exact file on its site, and Infinity's owner seals it with a key that is on no server. The seal signs the app, the
-version, the file's SHA-256 and size, and the game (NPLN's `docs/identity-provider.md`, "The seal"). The public half is built into the app
-(`SEAL_KEYS` in `tools/build_app.py`), so somebody who gets into Infinity's server still can't put a patch on a console:
+**Community mods.** A developer's version is on the list as soon as they add it: nobody at Infinity looks at it first.
 
-- An entry without a good seal isn't shown at all. Names, texts, pictures and links aren't sealed.
-- What Infinity takes back isn't sealed either. So the app never offers a version below the highest that was installed, also not when that one is
+- Before the app gets a patch of a developer whom Infinity doesn't trust (`"verified": false`), it says who made it, that Infinity doesn't check it and
+  takes no responsibility, and that the player installs it at their own risk. Nothing is fetched before the yes.
+- It asks once for an app and its developer together, and keeps the answer in `config/infinity/community.txt`. Updates come without the question. An
+  app that gets another developer brings it back.
+- For a patch by its link, the question before it is installed says the same each time.
+- What the list says rests on Infinity's server alone, `verified` included. Whoever got into it, or into a developer's account, could offer a file of
+  their own. An installed patch still takes no update that somebody else signed.
+
+**The seal** is a second yes that Infinity can ask for when it approves patches: its owner signs the app, the version, the file's SHA-256 and size, and
+the game with a key that is on no server (the documentation of Infinity's Identity, "The seal"). It is off for now: `SEAL_NEEDED` in `tools/build_app.py`.
+
+- An entry may have an empty seal. One that isn't good for exactly this file, by a key in `SEAL_KEYS`, leaves the entry out.
+- With `SEAL_NEEDED`, an entry without a good seal isn't shown at all, so somebody who gets into Infinity's server still can't put a patch on a console.
+- To change the key: add the new one beside the old one in an update of the app, seal everything again, then drop the old one.
+
+**What was taken back** comes without a seal in any case:
+
+- The app never offers a version below the highest that was installed, also not when that one is
   taken back. It remembers it for each app and game in `config/infinity/versions.txt`. A player who never had the patch isn't covered by this.
 - **Only its own app takes a patch back.** Two apps can offer the same file, so the app goes by the app's id and the file's hash together. A patch that
   the player added by a link belongs to no app: there the hash alone is enough for the warning, whoever withdrew the file.
-- To change the key: add the new one beside the old one in an update of the app, seal everything again, then drop the old one.
 
 The app gets the list again before it turns anything on, and then:
 
 1. The download has the size and the SHA-256 of the list's entry. Otherwise it isn't even opened.
-2. The signature is good and from the entry's signer. An update has to be from the signer of the installed one, approved or not.
+2. The signature is good and from the entry's signer. An update has to be from the signer of the installed one, on the list or not.
 3. The game, version, game versions, sign-in and servers in `patch.json` are those of the entry.
-4. The rules for files above, as if nobody had looked before.
+4. The rules for files above.
 
 Without a connection the app shows the last list, and turns nothing on from it. What is installed stays.
 
@@ -147,7 +161,7 @@ alone that the player added by its link, even if it is the same file, and shows 
 
 - **From the list:** `POST play-keys {"game": "<app>"}`. If the server gives none, the patch isn't turned on.
 - **By its link:** `{"game": "<servers>", "testing": true}`. Anybody can write any app into a zip, so the server gives this key only to that app's developer
-  and its testers. That is how developers try a version before it is approved. For everybody else the patch is installed without a sign-in, and the
+  and its testers. That is how developers try a version before it is on the list. For everybody else the patch is installed without a sign-in, and the
   app says why: "No sign-in" in the list of games. It asks again at each start. A patch with `login` and without `servers` gets none.
 - **An app has one key on this console:** a new one ends the one before. So all patches of an app, for whichever games, get the new one. If one of
   them came by its link, the app asks for a testing key first, which is good for all of them.
@@ -171,8 +185,8 @@ infinity patch 1
   patch. The private key stays with its owner, never in a repository. Whoever loses it has to ask players to remove the patch and add
   it again.
 - **Without one,** a patch can only be added by its link, and the app says that nobody signed it. Updates then rest on the website's https alone.
-- **What neither solves: a patch's code runs inside the player's game.** The app says so before it adds one. That is why Infinity looks at each
-  file on its list, and why each patch gets a key that is good for one app and nothing else.
+- **What neither solves: a patch's code runs inside the player's game.** The app says so before it adds one, and each
+  patch gets a key that is good for one app and nothing else.
 
 ## On the SD card
 

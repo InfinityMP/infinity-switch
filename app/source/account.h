@@ -33,7 +33,7 @@ AccountSays account_check(const char *origin, const Account *a, char *why, size_
 int account_login(const Account *a, char *out, size_t cap);
 
 // A key that plays one app alone, for a patch: that is somebody else's code and never gets the player's own key. The server ends the
-// one that the app had here before. testing: for a patch that nobody approved. Then the server gives one only to the app's
+// one that the app had here before. testing: for a patch that isn't from Infinity's list. Then the server gives one only to the app's
 // developer and its testers. Without a key there is the reason in `why`.
 typedef enum {
     KEY_FAILED,    // no answer, or an error that may pass

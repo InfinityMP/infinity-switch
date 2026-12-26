@@ -30,8 +30,10 @@ A console with Atmosphère that runs from an emuMMC. On anything else the app op
 - It writes to two places on the SD card: `config/infinity/`, and the folder of a game that you turn a patch on for, `atmosphere/contents/<title id>/`.
 - It never touches saves, the console's own system or its network settings.
 - Every change is written down first. If the power goes in the middle, the next start puts everything back.
-- A patch is somebody else's code, and it runs inside your game. So the app takes one from Infinity's list only when it is the exact file that was
-  approved there and sealed with a key that is on no server. Each patch gets a key of its own that plays one app. The rules are in
+- A patch is somebody else's code, and it runs inside your game. **Infinity doesn't check community mods** and takes no responsibility for what they
+  contain or do. The app says so before it installs one, and you install it at your own risk.
+- What the app does see to: the file is exactly the one on Infinity's list, an update is signed by whoever signed the patch you have, no patch brings
+  anything but the few kinds of files a patch needs, and each gets a key of its own that plays one app. The rules are in
   [docs/patches.md](docs/patches.md).
 
 ## Making a patch

@@ -53,7 +53,7 @@ def free_port() -> int:
 
 
 class Identity:
-    def __init__(self, exe: Path, seal: Ed25519PrivateKey) -> None:
+    def __init__(self, exe: Path, seal: Ed25519PrivateKey, approval: bool = True) -> None:
         self.port, self.log = free_port(), []
         picture = io.BytesIO()
         Image.new("RGB", (256, 256), "#8a6bff").save(picture, "PNG")
@@ -63,7 +63,7 @@ class Identity:
         server = lambda address: f'servers = "listed"\napproved = true\n[[app.server]]\nname = "Europe"\naddress = "{address}"\npublic_key = "{make_patch.public(Ed25519PrivateKey.generate())}"'
         (OUT / "apps.toml").write_text('owner = "Dev"\n\n' + app("starkartmp", "StarKartMP", server(STAR))
                                        + app("turbokartmp", "TurboKartMP", server(TURBO)) + app("testedmp", "TestedMP", server(TESTED).replace("approved = true", "approved = false")))
-        self.process = subprocess.Popen([str(exe), f"127.0.0.1:{self.port}", "http://127.0.0.1:9", str(OUT / "apps.toml")], env={**os.environ, "SEAL_KEY": make_patch.public(seal)},
+        self.process = subprocess.Popen([str(exe), f"127.0.0.1:{self.port}", "http://127.0.0.1:9", str(OUT / "apps.toml")], env={**os.environ, "SEAL_KEY": make_patch.public(seal), "APPROVAL": "on" if approval else "off"},
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         threading.Thread(target=lambda: self.log.extend(self.process.stdout), daemon=True).start()
         end = time.monotonic() + 15
@@ -76,6 +76,10 @@ class Identity:
             except OSError:
                 time.sleep(0.1)
         sys.exit("the Identity Provider didn't start:\n" + "".join(self.log))
+
+    def stop(self) -> None:
+        self.process.terminate()
+        self.process.wait(10)
 
     def call(self, method: str, path: str, bearer: str = "", body: dict | None = None) -> tuple[int, dict]:
         # An address of its own each time: the limits on signing in are for the app alone.
@@ -186,6 +190,7 @@ def main() -> int:
     H = web.RequestHandlerClass
     base = f"http://127.0.0.1:{web.server_port}"
     os.environ["APP_KEY"] = idp.program_key()
+    os.environ["SEAL_NEEDED"] = "1"   # this part is a network that approves patches. What Infinity does for now comes last
 
     def patch(file: str, app: str, mod: str, version: str, title: str, versions: list[str], module: bytes, key=signer) -> dict:
         """Makes the zip, and what the site reads in it."""
@@ -214,8 +219,8 @@ def main() -> int:
         return len(waiting)
 
     class Console:
-        def __init__(self) -> None:
-            self.root = OUT / "card"
+        def __init__(self, name: str = "card") -> None:
+            self.root = OUT / name
             self.root.mkdir()
 
         def play(self, script: str) -> str:
@@ -333,10 +338,40 @@ def main() -> int:
         check("with a key that Infinity doesn't know, nobody signs in", "POST discord/oauth/begin 403" in H.seen)
         unexpected = sorted({s for s in H.seen if s.rsplit(" ", 1)[1] in ("400", "404", "405", "422", "500")})
         check(f"nothing was asked that the server doesn't know: {unexpected}", not unexpected)
+
+        # A network without approvals, as Infinity is for now.
+        web.shutdown()
+        idp.stop()
+        idp = Identity(exe, seal, approval=False)
+        web = between(idp)
+        H, base = web.RequestHandlerClass, f"http://127.0.0.1:{web.server_port}"
+        os.environ["APP_KEY"] = idp.program_key()
+        del os.environ["SEAL_NEEDED"]
+        c = Console("card-unasked")
+        add = lambda app, facts: idp.site(DEV, f"apps/{app}/patches", platform="switch", patch=facts)
+        entry = lambda app: next(e for e in idp.call("GET", "crossplay/switch")[1]["patches"] if e["app"] == app)
+        add("starkartmp", patch("free-1.zip", "starkartmp", "StarKartMP", "1.0.0", KART, ["4.0.1"], first))
+        check("without approvals a patch is on the list at once, with an empty seal and no trust", (entry("starkartmp")["state"], entry("starkartmp")["seal"], entry("starkartmp")["verified"]) == ("ok", "", False))
+        text = c.play("w A , w A A A w =v2-community-ask B w + w")
+        check("the app has it, and asks before it fetches it", " 1 entries" in text and "log: community: starkartmp by Dev, asked" in text and "free-1.zip" not in text and not c.module(KART))
+        c.play("w A A A w A w =v2-community-on + w")
+        check("at the player's own risk it is on, with a key that works", c.module(KART) == first and idp.key_of("Ann", c.login(KART).get("key", ""), STAR)[2] == 200)
+        add("starkartmp", patch("free-2.zip", "starkartmp", "StarKartMP", "1.1.0", KART, ["4.0.1"], second))
+        text = c.play("w A A w + w")
+        check("a new version comes without the question", c.module(KART) == second and "log: community: " not in text)
+        idp.site(BOSS, "developers", name="Dev", verified=True)
+        add("turbokartmp", patch("free-turbo.zip", "turbokartmp", "TurboKartMP", "1.0.0", QUEST, ["1.0.1"], third))
+        text = c.play("w D A A A w =v2-trusted-ask A w + w")
+        check("a developer whom Infinity trusts is taken without it", entry("turbokartmp")["verified"] is True and "log: community: " not in text and c.module(QUEST) == third)
+        n = next(p["id"] for p in idp.call("GET", f"site/apps/starkartmp?discordId={DEV}", SITE_TOKEN)[1]["patches"] if p["version"] == "1.1.0")
+        idp.site(BOSS, "apps/starkartmp/patches/act", **{"as": "operator", "patch": n, "what": "withdraw", "reason": "It breaks saved games."})
+        c.play("w A w + w")
+        check("and Infinity can still take a version back", not c.module(KART) and c.module(QUEST) == third)
+        unexpected = sorted({s for s in H.seen if s.rsplit(" ", 1)[1] in ("400", "404", "405", "422", "500")})
+        check(f"nothing was asked here either that the server doesn't know: {unexpected}", not unexpected)
     finally:
         web.shutdown()
-        idp.process.terminate()
-        idp.process.wait(10)
+        idp.stop()
     for path in OUT.glob("*.bmp"):
         Image.open(path).convert("RGB").resize((1280, 720), Image.LANCZOS).save(path.with_suffix(".png"))
         path.unlink()
@@ -344,7 +379,7 @@ def main() -> int:
         key.unlink()
     print(f"{len(FAILED)} failed; pictures in {OUT}")
     if not a.keep:
-        for name in ("files", "card"):
+        for name in ("files", "card", "card-unasked"):
             shutil.rmtree(OUT / name, ignore_errors=True)
         for name in ("site.exe", "app.exe"):
             (OUT / name).unlink(missing_ok=True)
