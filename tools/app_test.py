@@ -119,12 +119,12 @@ def make_list(signer: str, data: bytes, seal: Ed25519PrivateKey) -> None:
     good = {"state": "ok", "app": "examplemp", "name": "Example\u00e9MP", "about": "One line.\nAnd another", "developer": "Some Body", "verified": True, "picture": "a" * 64,
             "gameId": "0100abcd00010000", "gameVersions": ["4.0.2", "4.0.1"], "version": "1.2.0", "patchFormat": 1, "url": "https://files.example/examplemp-1.2.0.zip",
             "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "signer": signer, "login": True, "approved": 1798070400}
-    second = {**good, "gameId": "0100ABCD00020000", "servers": "", "verified": False, "authors": [{"name": "Somebody Famous", "link": ""}], "picture": "", "login": False, "about": "", "somethingNew": {"a": [1, 2]}}
+    second = {**good, "gameId": "0100ABCD00020000", "servers": "", "verified": False, "picture": "", "login": False, "about": "", "somethingNew": {"a": [1, 2]}}
     # (their seals are good: it is the other rule that leaves them out)
     bad = [sealed({**good, "app": f"bad{i}", **change}, seal) for i, change in enumerate((
         {"patchFormat": 2}, {"state": "resting"}, {"url": "http://files.example/x.zip"}, {"url": "https://good.example@bad.example/x.zip"}, {"sha256": "A" * 64}, {"sha256": "a" * 63},
         {"sha256": None}, {"signer": ""}, {"signer": "abc"}, {"size": 0}, {"size": 65 << 20}, {"size": "12"}, {"gameId": "0100"}, {"gameVersions": []}, {"gameVersions": ["1\nstate=x"]},
-        {"gameVersions": [str(i) for i in range(9)]}, {"version": "1"}, {"version": "1.0.0+2"}, {"name": ""}, {"name": "a\nfile=x"}, {"login": "yes"}, {"app": "../devices"}, {"app": ""}, {"gameId": None}, {"gameId": 7}, {"servers": "Example"}, {"servers": 1}, {"app": "third_mp-1"}, {"app": "ab"}, {"app": "a" * 25}, {"app": "Capitals"}))]
+        {"gameVersions": [str(i) for i in range(9)]}, {"version": "1"}, {"version": "1.0.0+2"}, {"name": ""}, {"name": "a\nfile=x"}, {"login": "yes"}, {"app": "../devices"}, {"app": ""}, {"gameId": None}, {"gameId": 7}, {"servers": "Example"}, {"servers": 1}, {"app": "third_mp-1"}, {"app": "-third"}, {"app": "third-"}, {"app": "third--mp"}, {"app": "ab"}, {"app": "a" * 25}, {"app": "Capitals"}))]
     fine = sealed({**good, "app": "unsealed"}, seal)
     unsealed = [{k: v for k, v in fine.items() if k != "seal"}, *({**fine, **change} for change in (
         {"seal": None}, {"seal": 7}, {"seal": fine["seal"] + "A"}, {"seal": fine["seal"][:-1]}, {"seal": fine["seal"] + "="}, {"seal": " " + fine["seal"][1:]},
@@ -138,8 +138,7 @@ def make_list(signer: str, data: bytes, seal: Ed25519PrivateKey) -> None:
             {"state": "paused", "scope": "app", "app": "pausedmp", "name": "PausedMP", "reason": "Later."}, {"state": "withdrawn", "scope": "app", "app": "gonemp", "name": "GoneMP", "reason": "Asked to."},
             {"state": "withdrawn", "app": "noscope", "name": "X", "reason": "x"}, {"state": "withdrawn", "scope": "planet", "app": "scope", "name": "X", "reason": "x"}]
     twice = {**good, "version": "9.0.0"}
-    fresh = {**good, "app": "thirdmp1", "name": "Third", "authors": [{"name": "Some Body", "link": ""}]}
-    good = {**good, "authors": [{"name": "Ann", "link": "https://ann.example"}, {"name": "Some Body"}, 7, {}, {"name": ""}, {"name": "Two\nlines"}, {"name": "x" * 63}, {"name": "y" * 63}, {"name": "z" * 63}]}
+    fresh = {**good, "app": "third-mp1", "name": "Third"}
     good, second, twice, fresh, homebrew = (sealed(e, seal) for e in (good, second, twice, fresh, homebrew))
     whole = {"format": 1, "platform": "switch", "patches": [good, homebrew, second, *bad, *unsealed, *gone, twice, 7, "x", None, [], fresh], "later": True}
     (OUT / "files" / "list.json").write_text(json.dumps(whole), encoding="utf-8")
@@ -183,7 +182,7 @@ def main() -> int:
     source = build_app.ROOT / "app" / "source"
     subprocess.run([str(build_app.ZIG), "cc", "-O1", "-g", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
                     "-DINF_TEST_BUILD", "-include", str(OUT / "inf_build.h"), "-I", str(core), "-I", str(source), str(build_app.ROOT / "tests" / "app_test.c"),
-                    *(str(source / f) for f in ("fsx.c", "install.c", "patch.c", "list.c", "account.c", "server.c", "seal.c")),
+                    *(str(source / f) for f in ("fsx.c", "install.c", "patch.c", "list.c", "names.c", "account.c", "server.c", "seal.c")),
                     *(str(core / f) for f in build_app.CORE_LOGIC), "-o", str(exe)], check=True)
     env = {**os.environ, "APP_TEST_DIR": (OUT / "cards").as_posix(), "APP_TEST_FILES": (OUT / "files").as_posix()}
     code = subprocess.run([str(exe)], env=env).returncode

@@ -2,6 +2,7 @@
 #include "install.h"
 
 #include "fsx.h"
+#include "names.h"
 #include "updater/upd_crypto.h"
 #include "updater/upd_zip.h"
 
@@ -499,7 +500,7 @@ InstResult inst_install(const Patch *p, const char *link, const char *zip, int r
         snprintf(r->link, sizeof r->link, "%s", link);
         result = plan(&z, have ? old : NULL, replace, r, why, cap);
         char login[FSX_PATH];
-        const int elsewhere = have && (strcmp(old->patch.app, p->app) || strcmp(old->patch.servers, p->servers));
+        const int elsewhere = have && (!names_same(old->patch.app, p->app) || !names_same(old->patch.servers, p->servers));
         if (result == INST_OK && elsewhere && (!login_path(login, p->title) || !fsx_remove(login))) {   // that key is for another app, or was for a patch of the list
             say(why, cap, "The SD card can't be written.");
             result = INST_DISK;

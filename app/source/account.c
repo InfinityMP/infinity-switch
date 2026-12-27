@@ -310,8 +310,16 @@ int account_uid(const char *origin, Account *a) {
     return is_uid(a->uid) && account_save(origin, a);
 }
 
+// Why the server takes the player's account for nothing just now, in words that say what to do about it.
+static void say_refused(const char *answer, int status, char *why, size_t cap) {
+    char code[40];
+    if (nxj_str(nxj_get(nxj_get(nxj_value(answer), "error"), "code"), code, sizeof code) && !strcmp(code, "PRIVACY_REQUIRED"))
+        snprintf(why, cap, "Infinity has a new privacy policy. Accept it at " INF_SITE "/me/account, then try again here.");
+    else server_error(answer, "error", status, why, cap);
+}
+
 AccountSays account_check(const char *origin, const Account *a, char *why, size_t cap) {
-    char body[400], quoted[160], token[512] = "", code[40] = "", *answer = calloc(1, ANSWER);
+    char body[400], quoted[160], token[512] = "", *answer = calloc(1, ANSWER);
     AccountSays says = ACCOUNT_SILENT;
     if (cap) why[0] = 0;
     if (answer && nxj_escape(a->name, quoted, sizeof quoted)) {
@@ -323,10 +331,8 @@ AccountSays account_check(const char *origin, const Account *a, char *why, size_
             request("DELETE", origin, "presence", token, NULL, answer);
         } else if (status == 401 || status == 403) {
             says = ACCOUNT_REFUSED;
-            nxj_str(nxj_get(nxj_get(nxj_value(answer), "error"), "code"), code, sizeof code);
             if (status == 401) snprintf(why, cap, "This console's sign-in has ended, maybe on Infinity's website. Sign out here, then sign in again.");
-            else if (!strcmp(code, "PRIVACY_REQUIRED")) snprintf(why, cap, "Infinity has a new privacy policy. Accept it at " INF_SITE "/me/account, then press X here.");
-            else server_error(answer, "error", status, why, cap);
+            else say_refused(answer, status, why, cap);
         }
         memset(token, 0, sizeof token);
         memset(answer, 0, ANSWER);
@@ -350,7 +356,7 @@ AppKey account_app_key(const char *origin, const Account *a, const char *app, in
             ok = status == 201 && nxj_str(nxj_get(nxj_value(answer), "key"), key, 128) && is_key(key);
         }
         no = !ok && in && status >= 400 && status < 500 && status != 401 && status != 408 && status != 429;
-        if (!ok) server_error(answer, "error", status, why, cap);
+        if (!ok) say_refused(answer, status, why, cap);
         if (in) request("DELETE", origin, "presence", token, NULL, answer);
         memset(body, 0, sizeof body);
         memset(token, 0, sizeof token);

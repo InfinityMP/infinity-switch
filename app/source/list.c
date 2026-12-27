@@ -3,9 +3,9 @@
 
 #include "fsx.h"
 #include "install.h"
+#include "names.h"
 #include "online/nx_json.h"
 #include "seal.h"
-#include "server.h"
 #include "updater/upd_crypto.h"
 #include "updater/upd_semver.h"
 
@@ -27,19 +27,6 @@ static void read_line(const char *v, char *out, size_t cap) {   // cut where it 
     if (!nxj_text(v, out, cap)) out[0] = 0;
     for (; *out; out++)
         if ((unsigned char)*out < ' ' || *out == 127) *out = ' ';
-}
-
-static void read_authors(const char *v, ListItem *t) {   // "Ann, Bob"
-    char name[64];
-    size_t n = 0;
-    int others = 0;
-    for (const char *a = nxj_first(v); a; a = nxj_next(a)) {
-        read_line(nxj_get(a, "name"), name, sizeof name);
-        if (!name[0] || n + strlen(name) + 3 > sizeof t->authors) continue;
-        others |= strcmp(name, t->developer) != 0;
-        n += (size_t)sprintf(t->authors + n, "%s%s", n ? ", " : "", name);
-    }
-    if (!others) t->authors[0] = 0;
 }
 
 static int read_title(const char *v, char out[17]) {
@@ -65,13 +52,12 @@ static int read_offer(const char *v, ListItem *t) {
     if (!p->nversions || !read_hash(nxj_get(v, "sha256"), p->hash)) return 0;
     if (!nxj_str(nxj_get(v, "signer"), p->signer, sizeof p->signer) || upd_b64url_decode(p->signer, key, sizeof key) != 32) return 0;
     if (nxj_get(v, "login") && !nxj_bool(nxj_get(v, "login"), &p->login)) return 0;
-    if (nxj_get(v, "servers") && (!nxj_str(nxj_get(v, "servers"), p->servers, sizeof p->servers) || (p->servers[0] && !srv_id_ok(p->servers)))) return 0;   // "": no choice
+    if (nxj_get(v, "servers") && (!nxj_str(nxj_get(v, "servers"), p->servers, sizeof p->servers) || (p->servers[0] && !names_id_ok(p->servers)))) return 0;   // "": no choice
     if (!nxj_str(nxj_get(v, "url"), link, sizeof link) || !link_read(link, t->link)) return 0;
     if (!nxj_int(nxj_get(v, "size"), &t->size) || t->size < 1 || t->size > PATCH_MAX) return 0;
     if (!nxj_str(nxj_get(v, "gameId"), game, sizeof game) || !nxj_str(nxj_get(v, "seal"), seal, sizeof seal) || !seal_passes(p->app, p->version, p->hash, t->size, game, seal)) return 0;
     nxj_bool(nxj_get(v, "verified"), &t->verified);
     read_line(nxj_get(v, "developer"), t->developer, sizeof t->developer);
-    if (t->verified) read_authors(nxj_get(v, "authors"), t);   // the developer typed them, and a stranger could type anybody's name
     read_line(nxj_get(v, "about"), t->about, sizeof t->about);
     read_hash(nxj_get(v, "picture"), t->picture);
     return 1;
@@ -131,14 +117,14 @@ int list_read(const char *text, int (*wanted)(const char *title), ListItem **out
 
 int list_find(const ListItem *list, int n, const char *app, const char *title) {
     for (int i = 0; i < n; i++)
-        if (!list[i].gone && !strcmp(list[i].patch.app, app) && !strcmp(list[i].patch.title, title)) return i;
+        if (!list[i].gone && names_same(list[i].patch.app, app) && !strcmp(list[i].patch.title, title)) return i;
     return -1;
 }
 
 int list_gone(const ListItem *list, int n, const Patch *p) {
     for (int i = 0; i < n; i++) {
         const ListItem *t = &list[i];
-        const int own = !strcmp(t->patch.app, p->app);
+        const int own = names_same(t->patch.app, p->app);
         // Two apps can have the same file, and neither takes back the other's. One from a link has no app: any of them says it.
         if (t->gone == 1 && (own || !p->app[0]) && !strcmp(t->patch.hash, p->hash)) return i;
         if (t->gone == 2 && own) return i;
@@ -165,34 +151,43 @@ enum { VERSIONS_MAX = 256 * 1024 };
 
 static char *versions(char path[FSX_PATH]) { return inst_path(path, FSX_PATH, VERSIONS) ? fsx_state_read(path, VERSIONS_MAX) : NULL; }
 
+// The version in a line about p, also when its app had another name then. NULL: the line is about something else.
+static const char *version_of(const char *line, const Patch *p) {
+    char app[sizeof p->app];
+    const size_t n = strcspn(line, " \r\n"), title = strlen(p->title);
+    if (line[n] != ' ' || n >= sizeof app || strncmp(line + n + 1, p->title, title) || line[n + 1 + title] != '=') return NULL;
+    snprintf(app, sizeof app, "%.*s", (int)n, line);
+    return names_same(app, p->app) ? line + n + 1 + title + 1 : NULL;
+}
+
 static int highest(const char *text, const Patch *p, char out[UPD_SEMVER_TEXT]) {
-    char name[100];
-    const size_t n = (size_t)snprintf(name, sizeof name, "%s %s=", p->app, p->title);
-    for (const char *line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
-        if (!strncmp(line, name, n)) {
-            const size_t size = strcspn(line + n, "\r\n");
-            snprintf(out, UPD_SEMVER_TEXT, "%.*s", (int)(size < UPD_SEMVER_TEXT ? size : 0), line + n);
-            return out[0] != 0;
-        }
-    return 0;
+    out[0] = 0;
+    for (const char *line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        const char *v = version_of(line, p);
+        const size_t size = v ? strcspn(v, "\r\n") : 0;
+        char is[UPD_SEMVER_TEXT];
+        if (!size || size >= sizeof is) continue;
+        snprintf(is, sizeof is, "%.*s", (int)size, v);
+        if (!out[0] || upd_semver_older(out, is)) strcpy(out, is);
+    }
+    return out[0] != 0;
 }
 
 int list_reach(const Patch *p) {
-    char path[FSX_PATH], was[UPD_SEMVER_TEXT], name[100], *old = versions(path), *text;
+    char path[FSX_PATH], was[UPD_SEMVER_TEXT], *old = versions(path), *text;
     UpdSemVer v;
     if (!p->app[0] || !upd_semver_parse(p->version, &v) || (highest(old, p, was) && !upd_semver_older(was, p->version))) {
         free(old);
         return 1;   // nothing new
     }
-    if (!(text = malloc((old ? strlen(old) : 0) + sizeof name + strlen(p->version) + 16))) {
+    if (!(text = malloc((old ? strlen(old) : 0) + sizeof *p + 16))) {
         free(old);
         return 0;
     }
-    const size_t named = (size_t)snprintf(name, sizeof name, "%s %s=", p->app, p->title);
     size_t n = (size_t)sprintf(text, "v=1\n");
     for (char *line = old ? strtok(old, "\n") : NULL; line; line = strtok(NULL, "\n"))
-        if (strcmp(line, "v=1") && strncmp(line, name, named)) n += (size_t)sprintf(text + n, "%s\n", line);
-    sprintf(text + n, "%s%s\n", name, p->version);
+        if (strcmp(line, "v=1") && !version_of(line, p)) n += (size_t)sprintf(text + n, "%s\n", line);
+    sprintf(text + n, "%s %s=%s\n", names_now(p->app), p->title, p->version);
     const int ok = path[0] && fsx_mkdirs(path) && fsx_state_write(path, text);
     free(text);
     free(old);
@@ -216,10 +211,14 @@ int list_drop_older(ListItem *list, int n) {
 enum { AGREED_MAX = 64 * 1024, AGREED_LINE = 140 };
 
 int list_agreed(const char *app, const char *developer) {
-    char path[FSX_PATH], want[AGREED_LINE], *text = inst_path(path, FSX_PATH, AGREED) ? fsx_state_read(path, AGREED_MAX) : NULL;
+    char path[FSX_PATH], *text = inst_path(path, FSX_PATH, AGREED) ? fsx_state_read(path, AGREED_MAX) : NULL;
     int found = 0;
-    snprintf(want, sizeof want, "%s %s", app, developer);
-    for (char *line = text ? strtok(text, "\n") : NULL; line && !found; line = strtok(NULL, "\n")) found = !strcmp(line, want);
+    for (char *line = text ? strtok(text, "\n") : NULL; line && !found; line = strtok(NULL, "\n")) {
+        char *whose = strchr(line, ' ');
+        if (!whose) continue;
+        *whose++ = 0;
+        found = !strcmp(whose, developer) && names_same(line, app);
+    }
     free(text);
     return found;
 }

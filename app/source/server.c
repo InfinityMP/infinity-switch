@@ -14,11 +14,6 @@
 #define CHOICES "config/infinity/servers.txt"
 enum { CHOICES_MAX = 128 * 1024 };
 
-int srv_id_ok(const char *id) {
-    const size_t n = strlen(id);
-    return n && n < SRV_ID && strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789") == n;
-}
-
 // ---- what the directory says
 // "http(s)://host[:port]" and nothing more, as the directory itself demands it. Kept to the letter: a pass names the server by it.
 static int address_ok(const char *s) {
@@ -132,9 +127,12 @@ void srv_sort(Server *list, int n, const char *identity) {
 int srv_automatic(const Server *list, int n, const char *identity) { return n > 0 && !rank(&list[0]) && srv_usable(&list[0], identity) ? 0 : -1; }
 
 // ---- what the card remembers
-static int belongs(const char *line, const char *id) {
-    const size_t n = strlen(id);
-    return !strncmp(line, id, n) && line[n] == '.';
+static int belongs(const char *line, const char *id) {   // "<id>.<field>=<value>", also under a name that the game had before
+    char whose[SRV_ID];
+    const size_t n = strcspn(line, ".");
+    if (!line[n] || n >= sizeof whose) return 0;
+    snprintf(whose, sizeof whose, "%.*s", (int)n, line);
+    return names_same(whose, id);
 }
 
 static char *read_choices(char path[FSX_PATH]) { return inst_path(path, FSX_PATH, CHOICES) ? fsx_state_read(path, CHOICES_MAX) : NULL; }
@@ -147,7 +145,7 @@ void srv_choice(const char *id, ServerChoice *out) {
         char *value = strchr(line, '=');
         if (!value || !belongs(line, id)) continue;
         *value++ = 0;
-        const char *field = line + strlen(id) + 1;
+        const char *field = strchr(line, '.') + 1;
         if (!strcmp(field, "chosen")) out->chosen = !strcmp(value, "1");
         if (!strcmp(field, "address")) snprintf(out->address, sizeof out->address, "%s", value);
         if (!strcmp(field, "name")) snprintf(out->name, sizeof out->name, "%s", value);

@@ -3,8 +3,8 @@
 
 #include "fsx.h"
 #include "install.h"
+#include "names.h"
 #include "online/nx_json.h"
-#include "server.h"
 #include "updater/upd_crypto.h"
 #include "updater/upd_semver.h"
 #include "updater/upd_zip.h"
@@ -57,6 +57,20 @@ void link_host(const char *link, char *out, size_t cap) {
     snprintf(out, cap, "%.*s", (int)strcspn(host, "/?#"), host);
 }
 
+int link_owner(const char *link, char *out, size_t cap) {
+    static const char *const homes[] = {"https://github.com/", "https://codeberg.org/"};
+    out[0] = 0;
+    for (size_t i = 0; i < sizeof homes / sizeof *homes; i++) {
+        if (strncmp(link, homes[i], strlen(homes[i]))) continue;
+        const char *owner = link + strlen(homes[i]);
+        const size_t n = strcspn(owner, "/"), repo = owner[n] ? strcspn(owner + n + 1, "/") : 0;
+        if (n && n < cap && repo && strspn(owner, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == n &&
+            !strncmp(owner + n + 1 + repo, "/releases/download/", 19))
+            snprintf(out, cap, "%.*s", (int)n, owner);
+    }
+    return out[0] != 0;
+}
+
 // ---- the zip
 static int refuse(char *why, size_t cap, const char *text) {
     if (cap) snprintf(why, cap, "%s", text);
@@ -96,7 +110,7 @@ static const char *read_fields(const char *top, Patch *p) {
     }
     if (!p->nversions) return "game_versions";
     if (nxj_get(top, "login") && !nxj_bool(nxj_get(top, "login"), &p->login)) return "login";
-    if (nxj_get(top, "servers") && (!nxj_str(nxj_get(top, "servers"), p->servers, sizeof p->servers) || (p->servers[0] && !srv_id_ok(p->servers))))
+    if (nxj_get(top, "servers") && (!nxj_str(nxj_get(top, "servers"), p->servers, sizeof p->servers) || (p->servers[0] && !names_id_ok(p->servers))))
         return "servers";   // "" is the same as none, as in the list
     return NULL;
 }

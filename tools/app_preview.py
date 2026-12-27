@@ -50,6 +50,8 @@ class Server(http.server.BaseHTTPRequestHandler):
     servers: dict[str, list | None] = {}   # by the game's id in the directory
     testers = {"homekartmp", "starkartmp"}   # the apps that the player tests
     deaf: set[str] = set()                 # those whose Identity Provider gives no keys just now
+    names: dict[str, dict[str, str]] = {}  # the apps that have another short name now
+    keyless: dict[str, tuple[int, str, str]] = {}   # those whose Identity Provider signs the player in and gives no key for a game: how, and why
     refuses: dict[str, tuple[int, str, str]] = {}   # those whose Identity Provider doesn't take the player's sign-in: how, and why
 
     def log_message(self, *args) -> None:
@@ -69,11 +71,13 @@ class Server(http.server.BaseHTTPRequestHandler):
         if path.startswith("/files/"):
             file = OUT / "files" / path[7:]
             return self.reply(200, file.read_bytes()) if file.is_file() else self.reply(404)
-        community = path.split("/")[2] if path.startswith("/community/") else ""
+        community = path.split("/")[2] if path.startswith("/community/") else getattr(self.server, "community", "")
         path = path.removeprefix(f"/community/{community}").removeprefix("/identity/v1/")
         if path.startswith("/v2/"):
             items = Server.servers.get(path.split("/")[2])
             return self.reply(404, {}) if items is None else self.reply(200, {"game": path.split("/")[2], "kind": "server", "items": items})
+        if path == "keys":
+            return self.reply(200, {"issuer": "https://id.example", "keys": [], "gameAliases": Server.names[community]}) if community in Server.names else self.reply(404)
         if path == "crossplay/switch":
             return self.reply(200, Server.lists[community]) if Server.lists.get(community) else self.reply(404)
         if path.startswith("crossplay/pictures/"):
@@ -83,6 +87,9 @@ class Server(http.server.BaseHTTPRequestHandler):
             asked = json.loads(body)
             game, testing = asked.get("game", ""), asked.get("testing") is True
             Server.seen.append(f"{community}: {'testing key' if testing else 'key'} for {game}")
+            if community in Server.keyless:
+                status, code, message = Server.keyless[community]
+                return self.reply(status, {"error": {"code": code, "message": message}})
             if community in Server.deaf:
                 return self.reply(503, {})
             if testing and game not in Server.testers:
@@ -444,7 +451,7 @@ def main() -> int:
         c = Community("browse")
         star = c.offer("starkartmp", "StarKartMP", first, verified=True, developer="PlayerOne", picture=picture("#8a6bff"),
                        about="Races for up to twelve players, with everybody who plays StarKartMP on a PC. Friends join each other's rooms, and the results count for the season. New cups arrive "
-                             "every month, and there is a server for each part of the world, so that nobody waits for long.", authors=[{"name": "Ann", "link": ""}, {"name": "PlayerOne", "link": ""}])
+                             "every month, and there is a server for each part of the world, so that nobody waits for long.")
         turbo = c.offer("turbokartmp", "TurboKartMP", second_, "2.0.0", key=stranger, picture=picture("#ff40b8"), verified=False)
         dungeon = c.offer("dungeonmp", "DungeonMP", third_, title=DUNGEON, versions=("2.7.7",), login=False, picture=picture("#2fe0ff"))
         old = c.offer("oldracermp", "OldRacerMP", first, title="0100ABCD00050000", versions=("3.0.5",))
@@ -529,6 +536,14 @@ def main() -> int:
         Server.refuses.pop(c.name)
         text = c.play("w =refused-no-more + w")
         check("and nothing once Infinity takes it again", "account: refused" not in text and c.login.read_bytes() == before)
+        # A new privacy policy stops the keys for games, and not the sign-in.
+        Server.keyless[c.name] = (403, "PRIVACY_REQUIRED", "accept this server's privacy policy first")
+        c.login.unlink()
+        text = c.play("w =refused-key A , =refused-key-after A w X w =refused-key-again + w")
+        check("a game that gets no key tells the player where to accept the policy", "/me/account" in text and not c.login.exists())
+        Server.keyless.pop(c.name)
+        c.play("w + w")
+        check("and has one again afterwards", c.login.read_bytes() == before)
 
     def unreachable() -> None:   # the last list is there to look at, and nothing can be turned on from it
         c = Community("unreachable")
@@ -620,6 +635,46 @@ def main() -> int:
         c.publish({**turbo, "seal": app_test.sealed(turbo, stranger)["seal"]})
         check("a seal that is there has to be good all the same", " 0 entries" in c.play("w + w"))
 
+    def renamed() -> None:   # an app that gets another short name and another title, while its patch is on the card
+        c = Community("renamed")
+        own = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)   # with a port of its own: a server of games names its Identity without a path
+        own.community = c.name
+        threading.Thread(target=own.serve_forever, daemon=True).start()
+        c.identity = f"http://127.0.0.1:{own.server_port}"
+        near, picked = (listed(f"https://ms{ms}.cup.example", name, identity=c.identity, official=True) for ms, name in ((20, "Cup One"), (80, "Cup Two")))
+        Server.servers["oldcupmp"] = [near, picked]
+        theirs = lambda app, name, module, version, **more: c.offer(app, name, module, version, verified=False, **{"servers": "oldcupmp", **more})
+        cup = theirs("oldcupmp", "OldCupMP", first, "0.5.0")
+        c.publish(cup)
+        server = c.contents / KART / "romfs/infinity/server.txt"
+        c.play("w A , w A A A w A w R w D D A w + w")
+        check("a patch is there, and a server is picked", c.kart.read_bytes() == first and server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two") and "app=oldcupmp\n" in c.record() and app_key("oldcupmp") in c.login.read_text())
+        paused, unknown = Card("renamed-paused", c, c.identity), Card("renamed-unknown", c, c.identity)
+        c.publish({**cup, "app": "new-cup", "name": "New-Cup"})   # the same file
+        text = unknown.play("w =renamed-unknown + w")
+        check("while the server doesn't say that it is the same app, nothing happens to it", unknown.kart.is_file() and not fetched(text) and unknown.login.is_file())
+        Server.names[c.name] = {"oldcupmp": "new-cup", "elsewhere": "else"}
+        text = c.play("w =renamed A =renamed-page A w =renamed-newest + w")
+        check("the patch is the same under the new name, and the list has it as the newest", not fetched(text) and "names: http 200, 2 changed" in text and c.kart.read_bytes() == first and "app=oldcupmp\n" in c.record())
+        check("the key is one of the app under its new name", app_key("new-cup") in c.login.read_text())
+        c.publish(theirs("new-cup", "New-Cup", second_, "0.6.0"))
+        text = c.play("w =renamed-update A A w =renamed-updated + w")
+        check("its update comes without the question about its developer", "community: " not in text and c.kart.read_bytes() == second_ and "app=new-cup\n" in c.record() and "name=New-Cup\n" in c.record())
+        check("the player's server stays", server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two"))
+        check("and the versions are one count", f"new-cup {KART}=0.6.0\n" in (c.state / "versions.txt").read_text() and "oldcupmp" not in (c.state / "versions.txt").read_text())
+        Server.servers["new-cup"] = Server.servers.pop("oldcupmp")
+        c.publish(theirs("new-cup", "New-Cup", third_, "0.7.0", servers="new-cup"))
+        c.play("w A A w R w =renamed-servers + w")
+        check("also when the patch itself has the new name", c.kart.read_bytes() == third_ and server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two") and "servers=new-cup\n" in c.record())
+        del Server.names[c.name]
+        c.publish(theirs("new-cup", "New-Cup", third_, "0.7.0", servers="new-cup"))
+        check("the card knows the names when the server doesn't tell them", "oldcupmp=new-cup\n" in (c.state / "renamed.txt").read_text())
+        Server.names[c.name] = {"oldcupmp": "new-cup"}
+        c.publish({"state": "paused", "scope": "app", "app": "new-cup", "name": "New-Cup", "reason": "Its developer turned crossplay off."})
+        paused.play("w =renamed-paused A w + w")
+        check("what takes the app back takes the patch from before too", not (paused.contents / KART).exists())
+        own.shutdown()
+
     def seals() -> None:   # for when seals are needed again: somebody has Infinity's server, and not the owner's key
         c = Community("seals")
         c.env = {"SEAL_NEEDED": "1"}
@@ -653,7 +708,7 @@ def main() -> int:
         path.unlink()
 
     with ThreadPoolExecutor(10) as pool:
-        jobs = [pool.submit(part) for part in (browse, others, exact, community, other_version, refused, taken_back, unreachable, any_accounts, seals)]
+        jobs = [pool.submit(part) for part in (browse, others, exact, community, other_version, refused, taken_back, unreachable, any_accounts, renamed, seals)]
         card = pool.submit(basics).result()
         parts = (updates, more_updates, unusable, another, before_links, own_system, sign_out, choose_server, no_directory, other_accounts, by_link)
         jobs += [pool.submit(part, copy) for part, copy in [(part, Card(part.__name__, card)) for part in parts]]

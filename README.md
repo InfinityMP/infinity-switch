@@ -20,8 +20,8 @@
 
 ## What it does
 
-- **Signs you in** with a QR code: scan it with your phone and confirm on Infinity's website. The console keeps a key that can play as you and do nothing
-  else. It can't rename or delete your account, and you can end it on the website or in the app.
+- **Signs you in** with a QR code: scan it with your phone and confirm on Infinity's website. The console keeps a key that plays as you. It can't rename or
+  delete your account, and you can end it on the website or in the app.
 - **Shows your games** and the patches that developers from the community offer for them. A patch counts as available only when it is for the exact
   version of the game on your console. When several developers have one for the same game, you choose.
 - **Turns a patch on or off.** Off means that the game is as it was before: the app deletes what it installed and puts back what it had moved.
@@ -31,14 +31,14 @@
 ## What it needs
 
 - **A console with Atmosphère that runs from an emuMMC.** On anything else the app opens, and installs nothing. It was tried on firmware 23.5.0.
-- **The version of the game that the patch is for.** The app shows both, and turns no patch on for another version.
 - **Internet on the console,** without going through Nintendo: the app looks up addresses itself, so a DNS setting that keeps Nintendo out can stay.
 
 ## What it does to the console
 
 - It writes to two places on the SD card: `config/infinity/`, and the folder of a game that you turn a patch on for, `atmosphere/contents/<title id>/`.
 - It never touches saves, the console's own system or its network settings.
-- Every change is written down first. If the power goes in the middle, the next start puts everything back.
+- Every change is written down first. If the power goes in the middle, the next start undoes it: the game is as it was
+  without a patch, and you turn the patch on again.
 - A patch is somebody else's code, and it runs inside your game. **Infinity doesn't check community mods** and takes no responsibility for what they
   contain or do. The app says so before it installs one, and you install it at your own risk.
 - What the app does see to: the file is exactly the one on Infinity's list, an update is signed by whoever signed the patch you have, no patch brings

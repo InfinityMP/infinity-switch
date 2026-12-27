@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "seal.h"
 
+#include "names.h"
 #include "updater/upd_crypto.h"
 
 #include <stdio.h>
@@ -20,7 +21,7 @@ static int only(const char *s, size_t least, size_t most, const char *letters) {
 
 // Nothing in a field can pass for another line or part of the text.
 static int plain(const char *app, const char *version, const char *hash, int64_t size, const char *target) {
-    return only(app, 3, 24, SMALL DIGITS) && only(version, 1, 47, SMALL LARGE DIGITS ".-") && only(hash, 64, 64, "abcdef" DIGITS) && only(target, 1, 24, SMALL LARGE DIGITS "-") && size >= 0;
+    return strlen(app) >= 3 && names_id_ok(app) && only(version, 1, 47, SMALL LARGE DIGITS ".-") && only(hash, 64, 64, "abcdef" DIGITS) && only(target, 1, 24, SMALL LARGE DIGITS "-") && size >= 0;
 }
 
 int seal_by(const char *key, const char *app, const char *version, const char *hash, int64_t size, const char *target, const char *seal) {

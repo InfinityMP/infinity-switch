@@ -29,7 +29,8 @@ patch is the one it uses opens that patch's page at once.
 A game has one patch at a time. The app asks before it turns one on, adds one or puts one in another's place. An update runs without a
 question, except when it is older than the installed one, wants the player's sign-in for the first time, or finds changed files.
 
-At the start the app fetches Infinity's list and nothing else. It never installs or updates by itself.
+At the start the app fetches Infinity's list, which apps have another short name now, and the servers of the patches that are on. It never installs or
+updates by itself.
 
 ## The zip
 
@@ -60,7 +61,7 @@ README.txt     optional, not installed. LICENSE.txt too
 | `game_id` | The game's title id, 16 digits. The files go to `atmosphere/contents/<game_id>/` and nowhere else |
 | `game_versions` | Up to 8, each exactly as the console shows it, build number included: `2.7.7.92380`, not `2.7.7` |
 | `login` | Optional. `true`: the patch plays as the player ("The sign-in" below), so the app leaves a login in `romfs/infinity/login.txt` of that game, which no other game can read. No zip may bring that file |
-| `servers` | Optional. The app's short name at Infinity, such as `examplemp`, 1 to 24 of `a-z 0-9`: the player chooses one of its servers, and the patch reads the choice (below). It isn't the App ID, which starts with `app_`. Without it, or with `""`, the patch plays on the server its maker built in |
+| `servers` | Optional. The app's short name at Infinity, such as `examplemp` or `example-mp`, 1 to 24 of `a-z 0-9` with single hyphens between them: the player chooses one of its servers, and the patch reads the choice (below). It isn't the App ID, which starts with `app_`. Without it, or with `""`, the patch plays on the server its maker built in |
 
 One other file in the zip and the app refuses all of it. Above all `exefs/main.npdm`, which says what a game may reach on the console: with it a
 patch could read the whole SD card, other games' logins included. Names are plain ASCII, at most 122 characters, and no part of one ends in a dot
@@ -118,6 +119,15 @@ it announces itself, and goes 90 s after it stops.
 - **A server the player picked stays** until they pick another, also when it is slow, silent or out of the directory. So does the last one when the
   directory can't be reached. The choice is kept in `config/infinity/servers.txt`, also when the patch is removed.
 - **A patch with `login` plays only on servers that take Infinity's accounts.** The others are shown as "Own accounts" and can't be picked.
+
+## Whose it is, and what it is called
+
+- **The name of a patch from the list is the app's name there.** Only one added by its link shows the `name` in its `patch.json`.
+- **Under it stands the developer** who has the app at Infinity. When the file is in somebody else's release on GitHub or Codeberg, "Made by" names the
+  owner of that repository.
+- **An app can change its short name.** Infinity's Identity tells the old ones as `gameAliases` in `GET /identity/v1/keys`, and the app counts both as one:
+  the installed patch gets its updates, and the player's server, their yes to a community mod, the highest version and what was taken back stay. The last
+  answer is kept in `config/infinity/renamed.txt`. A patch that is out keeps its old `servers`, for the directory answers to both names.
 
 ## What the app checks with the list
 

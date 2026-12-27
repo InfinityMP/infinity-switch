@@ -28,6 +28,7 @@ typedef struct {
 // https, or in a build for tests also http at a home network address.
 int link_read(const char *typed, char out[LINK_SIZE]);
 void link_host(const char *link, char *out, size_t cap);     // "example.com", for people to see whose it is
+int link_owner(const char *link, char *out, size_t cap);     // whose repository a release's file is in, where the website says so. 0 and "": nobody knows
 
 int patch_read(const char *zip, Patch *out, char *why, size_t cap);
 int patch_plain(const char *text);                           // something to show, without line breaks

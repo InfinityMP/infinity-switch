@@ -7,10 +7,12 @@
 #ifndef INF_SERVER_H
 #define INF_SERVER_H
 
+#include "names.h"
+
 #include <stddef.h>
 
 enum {
-    SRV_ID = 25, SRV_ADDRESS = 256, SRV_NAME = 97,
+    SRV_ID = NAMES_ID, SRV_ADDRESS = 256, SRV_NAME = 97,
     SRV_BYTES = 512 * 1024,   // the largest answer that is read
     SRV_MEASURED = 50,        // how many are asked for their distance, as in mod-core
     SRV_NOT = -1,             // the answer isn't a list of servers
@@ -33,7 +35,6 @@ typedef struct {
     char address[SRV_ADDRESS], name[SRV_NAME];   // "": none is known yet
 } ServerChoice;
 
-int srv_id_ok(const char *id);
 // Reads the directory's answer. How many there are, and *out is malloc'd. An entry with something wrong in it is left out.
 int srv_read(const char *text, Server **out);
 int srv_find(const Server *list, int n, const char *address);   // -1: not there

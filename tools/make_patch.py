@@ -107,8 +107,8 @@ def make(a: argparse.Namespace) -> None:
     if a.login:
         manifest["login"] = True
     if a.servers:
-        if not re.fullmatch(r"[a-z0-9]{1,24}", a.servers):
-            fail("--servers is the game's id in Infinity's directory: 1 to 24 of a-z 0-9")
+        if not re.fullmatch(r"(?=.{1,24}$)[a-z0-9]+(-[a-z0-9]+)*", a.servers):
+            fail("--servers is the game's id in Infinity's directory: 1 to 24 of a-z 0-9, with single hyphens between them")
         manifest["servers"] = a.servers
     data = write(Path(a.zip), manifest, files, load_key(Path(a.key)) if a.key else None)
     print(f"patch: {a.zip} is {a.name} {a.version}, {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")

@@ -5,6 +5,7 @@
 #include "fsx.h"
 #include "install.h"
 #include "list.h"
+#include "names.h"
 #include "patch.h"
 #include "plat_http.h"
 #include "server.h"
@@ -18,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 typedef enum { PHASE_START, PHASE_OUT, PHASE_SIGNING, PHASE_IN } Phase;
 typedef enum { JOB_NONE, JOB_START, JOB_SIGN_IN, JOB_SIGN_OUT, JOB_LOOK, JOB_LIST, JOB_TURN_ON, JOB_AGREED, JOB_ADD, JOB_UPDATE, JOB_INSTALL, JOB_REPLACE, JOB_REMOVE, JOB_SERVERS, JOB_PICK } Job;
@@ -162,6 +164,7 @@ static void match(int i) {
     s->gone = has ? list_gone(A.items, A.nitems, &s->patch) : -1;
     s->newer = s->item >= 0 && strcmp(A.items[s->item].patch.hash, s->patch.hash) && patch_fits(&A.items[s->item].patch, A.games[i].version);
     s->offers = s->more = 0;
+    if (s->item >= 0) memcpy(s->patch.name, A.items[s->item].patch.name, sizeof s->patch.name);   // an app may change its name, and its patch has the old one inside
     for (int k = 0; k < A.nitems; k++) {
         const int ours = !A.items[k].gone && !strcmp(A.items[k].patch.title, A.games[i].title);
         s->offers += ours;
@@ -297,6 +300,18 @@ static void drop_pictures(void) {
     closedir(d);
 }
 
+// The apps that have another short name than before. The list comes with the new one, and what is on the card may have the old one.
+static void load_names(void) {
+    char url[300], *text = malloc(NAMES_BYTES + 2);
+    snprintf(url, sizeof url, "%s/identity/v1/keys", INF_IDENTITY);
+    const PlatHttpResult h = text ? plat_http("GET", url, NULL, NULL, text, NAMES_BYTES + 2, 10000) : (PlatHttpResult){0};
+    LOCK;
+    const int n = h.status == 200 && h.length <= NAMES_BYTES ? names_read(text) : -1;
+    UNLOCK;
+    sys_log("names: http %d, %d changed%s", h.status, n, n < 0 || names_keep() ? "" : ", not kept");
+    free(text);
+}
+
 // Asks Infinity for its list, which is good for a minute. 1 when it is there and fresh. Without an answer the last one is shown.
 static int load_list(void) {
     if (A.list == LIST_FRESH && SDL_GetTicks() - A.list_ms < 60000) return 1;
@@ -307,6 +322,7 @@ static int load_list(void) {
     int n = LIST_NOT;
     snprintf(url, sizeof url, "%s/identity/v1/crossplay/switch", INF_IDENTITY);
     const PlatHttpResult h = text ? plat_http("GET", url, NULL, NULL, text, LIST_BYTES + 2, 20000) : (PlatHttpResult){0};
+    if (h.status == 200) load_names();
     if (h.status == 200) n = h.length > LIST_BYTES ? LIST_NEWER : list_read(text, here, &items);
     if (n >= 0) state = LIST_FRESH;
     if (n == LIST_NEWER) state = LIST_TOO_NEW;
@@ -412,7 +428,7 @@ static void take_back(void) {
 static const char *app_of(int i) {   // "": it gets no key of its own
     const Status *s = &A.status[i];
     if (s->state == GAME_NONE || s->state == GAME_UNREADABLE || !s->patch.login) return "";
-    return s->patch.app[0] ? s->patch.app : s->patch.servers;
+    return names_now(s->patch.app[0] ? s->patch.app : s->patch.servers);
 }
 
 static AppKey app_login(const char *app, int testing, char *out, size_t cap, char *why, size_t why_cap) {
@@ -441,7 +457,7 @@ static AppKey app_login(const char *app, int testing, char *out, size_t cap, cha
 static int hand_out(const char *app, const char *text, int testing) {
     int ok = 1;
     for (int i = 0; i < A.ngames; i++)
-        if (!strcmp(app_of(i), app)) ok = inst_give_login(A.games[i].title, A.status[i].patch.app[0] || testing ? text : NULL) && ok;
+        if (names_same(app_of(i), app)) ok = inst_give_login(A.games[i].title, A.status[i].patch.app[0] || testing ? text : NULL) && ok;
     return ok;
 }
 
@@ -469,7 +485,14 @@ static int sign_app_in(const char *app, const Account *a) {
             if (!strcmp(app_of(i), app) && !A.status[i].patch.app[0]) ok = inst_give_login(A.games[i].title, NULL) && ok;
     }
     if (got == KEY_OK) ok = hand_out(app, text, 1) && ok;
-    else if (listed_missing) ok = app_login(app, 0, text, sizeof text, why, sizeof why) == KEY_OK && hand_out(app, text, 0) && ok;
+    else if (listed_missing) {
+        got = app_login(app, 0, text, sizeof text, why, sizeof why);
+        if (got != KEY_OK) sys_log("login: %s: %s", app, why);
+        ok = got == KEY_OK && hand_out(app, text, 0) && ok;
+        LOCK;
+        if (got == KEY_REFUSED && A.ask == ASK_NONE) announce("Your games can't sign in", "%s", why);   // only the player can do something about it
+        UNLOCK;
+    }
     memset(text, 0, sizeof text);
     return ok;
 }
@@ -689,6 +712,9 @@ static int still_in(void) {
 
 static void look_at_all(void) {
     busy(-1, "Looking at your patches");
+    LOCK;
+    names_load();
+    UNLOCK;
     for (int i = 0; i < A.ngames; i++) look_at(i);
     load_list();
     take_back();
@@ -831,7 +857,8 @@ static void fetch(const char *link, int update, const ListItem *want, int agreed
     int ok = patch_read(zip, &f.patch, why, sizeof why);
     if (want && ok) {
         const char *other = list_differs(want, &f.patch);
-        snprintf(f.patch.app, sizeof f.patch.app, "%s", want->patch.app);
+        memcpy(f.patch.app, want->patch.app, sizeof f.patch.app);
+        memcpy(f.patch.name, want->patch.name, sizeof f.patch.name);
         if (other) snprintf(why, sizeof why, "Infinity's list says something else about its %s than the patch itself. Nothing was changed.", other);
         ok = !other;
     }
@@ -868,7 +895,7 @@ static void from_list(const char *app, const char *title, int agreed) {
     const Status s = A.status[g < 0 ? 0 : g];
     UNLOCK;
     if (g < 0 || told) return;
-    const int update = s.state != GAME_NONE && !strcmp(s.patch.app, app) ? g : -1;
+    const int update = s.state != GAME_NONE && names_same(s.patch.app, app) ? g : -1;
     if (newer_app) {
         announce("The app is too old", "Infinity's list needs a newer version of this app. What is installed stays as it is.");
     } else if (!fresh) {
@@ -1276,13 +1303,13 @@ static void fill_offer_page(UiView *v, int k) {   // the page of a patch that th
     const ListItem *t = &A.items[k];
     const SysGame *g = &A.games[current()];
     const int fits = patch_fits(&t->patch, g->version);
-    char versions[180], host[80];
+    char versions[180], host[80], owner[64];
     patch_versions(&t->patch, versions, sizeof versions);
     link_host(t->link, host, sizeof host);
     snprintf(v->page_version, sizeof v->page_version, "By %s%s", t->developer, t->verified ? "  \xC2\xB7  trusted developer" : "  \xC2\xB7  community mod");
     if (t->about[0]) snprintf(v->text, sizeof v->text, "%s says: %s", t->developer[0] ? t->developer : "Its developer", t->about);   // nobody read it before
     row(v, "For", "%s", g->name);
-    if (t->authors[0]) row(v, "Made by", "%s", t->authors);
+    if (link_owner(t->link, owner, sizeof owner) && strcasecmp(owner, t->developer)) row(v, "Made by", "%s on %s", owner, host);
     row(v, "Made for", "Version %s", versions);
     if (t->size < 1000000) row(v, "Version", "%s  \xC2\xB7  %d KB from %s", t->patch.version, (int)((t->size + 999) / 1000), host);
     else row(v, "Version", "%s  \xC2\xB7  %d MB from %s", t->patch.version, (int)((t->size + 999999) / 1000000), host);
@@ -1658,7 +1685,11 @@ void app_stop(void) {
     UNLOCK;
     SDL_WaitThread(A.thread, NULL);
     for (int i = 0; i < A.ngames; i++) free(A.games[i].icon);
-    for (int k = 0; k < A.nitems; k++) free(A.pictures[k].data);
+    for (int k = 0; k < A.nitems; k++) {
+        for (int o = k + 1; o < A.nitems; o++)
+            if (A.pictures[o].data == A.pictures[k].data) A.pictures[o].data = NULL;   // an app's patches for two games have one picture
+        free(A.pictures[k].data);
+    }
     free(A.games), free(A.cards), free(A.offers);
     free(A.items), free(A.pictures), free(A.view), free(A.servers);
     memset(&A.account, 0, sizeof A.account);

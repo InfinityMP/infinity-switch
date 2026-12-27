@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Whom the app trusts to vouch for Infinity's web servers, beside the console's own list: root certificates, as PEM.
+They are enough for the files of releases on GitHub too (tried on 2026-12-27), where patches come from.
 
     web_roots.py --refresh     take the ones in WANTED anew from the `certifi` package (Mozilla's list) into app/roots.pem
 """

@@ -5,6 +5,7 @@
 #include "fsx.h"
 #include "install.h"
 #include "list.h"
+#include "names.h"
 #include "patch.h"
 #include "plat_http.h"
 #include "seal.h"
@@ -434,7 +435,6 @@ static void test_list(void) {
     CHECK(!strcmp(t->patch.name, "Example\xC3\xA9MP") && !strcmp(t->developer, "Some Body") && !strcmp(t->about, "One line. And another") && t->verified && t->patch.login);
     CHECK(!strcmp(t->link, "https://files.example/examplemp-1.2.0.zip") && strlen(t->picture) == 64 && t->size > 0 && t->patch.nversions == 2 && !t->gone);
     CHECK(!list[1].verified && !list[1].picture[0] && !list[1].patch.login);
-    CHECK(!strncmp(t->authors, "Ann, Some Body, Two lines, xxx", 30) && strlen(t->authors) == 25 + 2 * 65 && !list[1].authors[0] && !list[list_find(list, n, "thirdmp1", TITLE)].authors[0]);   // the developer alone isn't said twice
     // The zip is what the list says, and only that one.
     CHECK(patch_read(zip("signed.zip"), &p, why, sizeof why) && !list_differs(t, &p) && list_gone(list, n, &p) < 0);
     CHECK(patch_read(zip("otherkey.zip"), &p, why, sizeof why) && list_differs(t, &p) && !strcmp(list_differs(t, &p), "content"));
@@ -529,7 +529,7 @@ static void test_list(void) {
     CHECK(list_drop_older(list, n) == 7);
     // Its patch for another game has versions of its own, and what takes back stays.
     CHECK(reach("backmp", TITLE, "5.0.0") && reach("examplemp", TITLE, "1.10.0") && (n = list_drop_older(list, n)) == 6);
-    CHECK(list_find(list, n, "examplemp", TITLE) < 0 && list_find(list, n, "examplemp", "0100ABCD00020000") == 0 && list_find(list, n, "thirdmp1", TITLE) == 5 && list[1].gone);
+    CHECK(list_find(list, n, "examplemp", TITLE) < 0 && list_find(list, n, "examplemp", "0100ABCD00020000") == 0 && list_find(list, n, "third-mp1", TITLE) == 5 && list[1].gone);
     CHECK(reach("examplemp", "0100ABCD00020000", "1.2.1") && list_drop_older(list, n) == 5);
     free(list);
     // Only a picture as the server makes them is ever given to the library that draws it.
@@ -540,6 +540,87 @@ static void test_list(void) {
         if (!CHECK(data && list_picture_ok(data, size) == pictures[i].ok)) printf("   %s\n", pictures[i].name);
         free(data);
     }
+}
+
+// ---- apps that have another short name now
+static int renamed(const char *aliases) {
+    char text[600];
+    snprintf(text, sizeof text, "{\"issuer\":\"https://id.example\",\"keys\":[{\"kid\":\"id1\",\"x\":\"}\"}],\"gameAliases\":%s}", aliases);
+    return names_read(text);
+}
+
+static void test_names(void) {
+    static const char *const good[] = {"a", "examplemp2", "example-mp", "1-2-3", "aaaaaaaaaaaaaaaaaaaaaaaa"}, *const bad[] = {"", "-", "-a", "a-", "a--b", "Example", "a/b", "a.b", "a b", "a_b", "aaaaaaaaaaaaaaaaaaaaaaaaa"};
+    for (size_t i = 0; i < sizeof good / sizeof *good; i++) CHECK(names_id_ok(good[i]));
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        if (!CHECK(!names_id_ok(bad[i]))) printf("   %s\n", bad[i]);
+    fresh("names");
+    names_load();
+    CHECK(!strcmp(names_now("old"), "old") && names_same("old", "old") && !names_same("old", "new-name") && names_keep() && !fsx_kind(at("config/infinity/renamed.txt")));   // nothing to say, no file
+    CHECK(renamed("{ \"old\" : \"new-name\" , \"older\":\"new-name\",\"o\\u0074her\":\"another\"}") == 3);
+    CHECK(!strcmp(names_now("old"), "new-name") && names_same("old", "older") && names_same("new-name", "older") && !names_same("old", "other") && !strcmp(names_now("other"), "another") && !strcmp(names_now(""), ""));
+    CHECK(names_keep() && holds("config/infinity/renamed.txt", "v=1\nold=new-name\nolder=new-name\nother=another\n#end\n"));
+    // What isn't the server's answer leaves them as they are.
+    static const char *const no[] = {"", "<html>", "[]", "{}", "{\"keys\":7}", "{\"keys\":[],\"gameAliases\":[]}", "{\"keys\":[],\"gameAliases\":{\"a\":\"b\"", "{\"keys\":[],\"gameAliases\":{\"a\" \"b\"}}", "{\"error\":{\"code\":\"RATE_LIMITED\"}}"};
+    for (size_t i = 0; i < sizeof no / sizeof *no; i++)
+        if (!CHECK(names_read(no[i]) == -1 && names_same("old", "older"))) printf("   %s\n", no[i]);
+    // Names that can't be any, and one that is there twice.
+    CHECK(renamed("{\"a\":7,\"b\":\"../x\",\"B\":\"b\",\"c\":null,\"d\":{\"e\":\"f\"},\"g\":\"h\",\"g\":\"i\",\"same\":\"same\"}") <= 2 && !strcmp(names_now("g"), "h") && !strcmp(names_now("e"), "e") && !strcmp(names_now("b"), "b"));
+    CHECK(!renamed("{}") && !names_same("old", "older"));
+    names_load();
+    CHECK(names_same("old", "older") && !strcmp(names_now("other"), "another"));   // from the card
+    CHECK(!names_read("{\"keys\":[]}") && names_keep() && holds("config/infinity/renamed.txt", "v=1\n#end\n"));
+    char many[8000] = "{\"keys\":[],\"gameAliases\":{";
+    for (int i = 0; i < 300; i++) sprintf(many + strlen(many), "%s\"old%d\":\"new%d\"", i ? "," : "", i, i);
+    strcat(many, "}}");
+    const int most = names_read(many);
+    CHECK(most == 100 && names_same("old99", "new99") && !names_same("old100", "new100") && names_keep());
+    names_load();
+    CHECK(names_same("old99", "new99") && names_same("old0", "new0"));
+
+    // What was agreed to, installed and chosen under the old name counts under the new one.
+    CHECK(renamed("{}") == 0);
+    CHECK(list_agree("old", "Some Body") && list_agree("other", "Some Body") && reach("old", TITLE, "1.4.0") && reach("other", TITLE, "9.0.0"));
+    ServerChoice c;
+    srv_choice("old", &c);
+    c.chosen = 1, strcpy(c.address, "https://a.example"), strcpy(c.name, "A");
+    CHECK(srv_remember(&c) && !list_agreed("new-name", "Some Body"));
+    srv_choice("new-name", &c);
+    CHECK(!c.address[0]);
+    CHECK(reach("new-name", TITLE, "1.2.0"));   // under both, before anybody said that they are one
+    CHECK(renamed("{\"old\":\"new-name\"}") == 1 && list_agreed("new-name", "Some Body") && list_agreed("old", "Some Body") && !list_agreed("new-name", "Some") && !list_agreed("another", "Some Body"));
+    srv_choice("new-name", &c);
+    CHECK(c.chosen && !strcmp(c.address, "https://a.example") && !strcmp(c.id, "new-name"));
+    strcpy(c.address, "https://b.example");
+    CHECK(srv_remember(&c) && holds("config/infinity/servers.txt", "v=1\nnew-name.chosen=1\nnew-name.address=https://b.example\nnew-name.name=A\n#end\n"));
+    srv_choice("old", &c);
+    CHECK(!strcmp(c.address, "https://b.example"));
+    ListItem item[2];
+    memset(item, 0, sizeof item);
+    strcpy(item[0].patch.app, "new-name"), strcpy(item[0].patch.title, TITLE), strcpy(item[0].patch.version, "1.3.0");
+    CHECK(list_find(item, 1, "old", TITLE) == 0 && list_find(item, 1, "other", TITLE) < 0 && list_drop_older(item, 1) == 0);   // 1.4.0 was here
+    strcpy(item[0].patch.version, "1.4.0");
+    CHECK(list_drop_older(item, 1) == 1 && reach("new-name", TITLE, "1.4.0") && reach("new-name", TITLE, "1.5.0") && list_drop_older(item, 1) == 0);
+    CHECK(holds("config/infinity/versions.txt", "v=1\nother " TITLE "=9.0.0\nnew-name " TITLE "=1.5.0\n#end\n"));
+    Patch p;
+    memset(&p, 0, sizeof p);
+    strcpy(p.app, "old");
+    item[0].gone = 2;
+    CHECK(list_gone(item, 1, &p) == 0);
+    strcpy(p.app, "other");
+    CHECK(list_gone(item, 1, &p) < 0);
+    renamed("{}");
+
+    // Whose repository a release is in.
+    char owner[64];
+    CHECK(link_owner("https://github.com/anarqz/Some.Mod/releases/download/v0.5.0/nx-patch.zip", owner, sizeof owner) && !strcmp(owner, "anarqz"));
+    CHECK(link_owner("https://codeberg.org/some-body/mod/releases/download/1/a.zip", owner, sizeof owner) && !strcmp(owner, "some-body"));
+    static const char *const nobody[] = {"", "https://github.com/", "https://github.com/anarqz", "https://github.com/anarqz/mod", "https://github.com/anarqz/mod/archive/a.zip", "https://github.com//mod/releases/download/v1/a.zip",
+                                         "https://github.com.example/anarqz/mod/releases/download/v1/a.zip", "https://files.example/anarqz/mod/releases/download/v1/a.zip", "http://github.com/anarqz/mod/releases/download/v1/a.zip",
+                                         "https://github.com/an%61rqz/mod/releases/download/v1/a.zip", "https://github.com/anarqz//releases/download/v1/a.zip"};
+    for (size_t i = 0; i < sizeof nobody / sizeof *nobody; i++)
+        if (!CHECK(!link_owner(nobody[i], owner, sizeof owner) && !owner[0])) printf("   %s\n", nobody[i]);
+    CHECK(!link_owner("https://github.com/anarqz/mod/releases/download/v1/a.zip", owner, 6) && !owner[0]);
 }
 
 // ---- the servers of a game
@@ -625,7 +706,6 @@ static void test_server(void) {
                    "{\"endpoint\":\"https://us.example\",\"publicKey\":\"K\",\"official\":true}]}", &list) == 2);
     CHECK(list && list[0].official && list[1].official && srv_find(list, 2, "https://us.example") == 1);
     free(list);
-    CHECK(srv_id_ok("examplemp2") && !srv_id_ok("") && !srv_id_ok("Example") && !srv_id_ok("a/b") && !srv_id_ok("aaaaaaaaaaaaaaaaaaaaaaaaa"));
 
     // What the card remembers, for each game by itself.
     ServerChoice a, b;
@@ -947,6 +1027,7 @@ int main(void) {
     test_patch();
     test_rules();
     test_list();
+    test_names();
     test_server();
     test_account();
     test_state_cuts();
