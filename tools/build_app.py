@@ -141,6 +141,7 @@ def main() -> int:
                                      + seal_keys(a.seal_key or SEAL_KEYS) + ("#define INF_TEST_BUILD 1\n" if a.test else ""), encoding="ascii")
     port = DKP / "portlibs/switch"
     flags = [*ARCH, "-g", "-O2", "-std=gnu11", "-Wall", "-Wextra", "-Wno-format-truncation", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__",
+             f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={Path(a.npln)}=npln",
              "-include", OUT / "inf_build.h", "-I", SOURCE, "-I", core, "-I", DKP / "libnx/include", "-I", port / "include",
              "-I", port / "include/SDL2"]
     jobs = [(f, [*flags, "-Werror"]) for f in sorted(SOURCE.glob("*.c"))] + [(core / f, flags) for f in CORE_LOGIC + CORE_UI]
@@ -167,6 +168,9 @@ def main() -> int:
     tools = DKP / "tools/bin"
     run([tools / "nacptool.exe", "--create", "Infinity", "InfinityMP", VERSION + (" test" if a.test else ""), nacp])
     run([tools / "elf2nro.exe", elf, nro, f"--icon={ROOT / 'app/icon.jpg'}", f"--nacp={nacp}", f"--romfsdir={romfs}"])
+    if mine := [w for w in (str(Path.home()), Path.home().as_posix()) if w.lower().encode() in nro.read_bytes().lower()]:
+        nro.unlink()
+        fail(f"the app had a path of this computer in it: {mine[0]}")
     libnx = run([DKP / "msys2/usr/bin/pacman.exe", "-Q", "libnx"]).split()[-1]
     print(f"app: {nro} ({nro.stat().st_size} bytes), {'TEST BUILD, home network only' if a.test else 'release'}, libnx {libnx}")
     return 0

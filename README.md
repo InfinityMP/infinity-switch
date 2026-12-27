@@ -8,8 +8,15 @@
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20Infinity-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/tseGvPmBED)
 
-> **Not released yet.** This is the source of an app that is still being tested. There is no download, and Infinity's live network doesn't have the
-> list of patches that the app shows.
+## Install it
+
+1. Download [`Infinity.nro`](https://github.com/InfinityMP/infinity-switch/releases/latest/download/Infinity.nro) from the
+   [latest release](https://github.com/InfinityMP/infinity-switch/releases/latest).
+2. Copy it to `/switch/Infinity/` on the SD card.
+3. Open **Infinity** in the homebrew menu, press **A**, and scan the code with your phone to sign in with Discord.
+4. Open a game in the list, choose a patch, and turn it on. Then start the game as always, and go online in it.
+
+**To update,** put the new `Infinity.nro` in the place of the old one. Your sign-in and your patches stay. The app doesn't update itself yet.
 
 ## What it does
 
@@ -23,7 +30,9 @@
 
 ## What it needs
 
-A console with Atmosphère that runs from an emuMMC. On anything else the app opens, and installs nothing.
+- **A console with Atmosphère that runs from an emuMMC.** On anything else the app opens, and installs nothing. It was tried on firmware 23.5.0.
+- **The version of the game that the patch is for.** The app shows both, and turns no patch on for another version.
+- **Internet on the console,** without going through Nintendo: the app looks up addresses itself, so a DNS setting that keeps Nintendo out can stay.
 
 ## What it does to the console
 
