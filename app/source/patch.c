@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define SIGNED_HEAD "infinity patch 1\n"
 enum { ENTRIES = 128, TEXT_MAX = 16 * 1024 };
@@ -61,11 +62,12 @@ int link_owner(const char *link, char *out, size_t cap) {
     static const char *const homes[] = {"https://github.com/", "https://codeberg.org/"};
     out[0] = 0;
     for (size_t i = 0; i < sizeof homes / sizeof *homes; i++) {
-        if (strncmp(link, homes[i], strlen(homes[i]))) continue;
+        if (strncasecmp(link, homes[i], strlen(homes[i]))) continue;
         const char *owner = link + strlen(homes[i]);
         const size_t n = strcspn(owner, "/"), repo = owner[n] ? strcspn(owner + n + 1, "/") : 0;
-        if (n && n < cap && repo && strspn(owner, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == n &&
-            !strncmp(owner + n + 1 + repo, "/releases/download/", 19))
+        // Only plain letters, and no "/../", which would lead to somebody else's release behind this owner's name.
+        if (n && n < cap && repo && !strncmp(owner + n + 1 + repo, "/releases/download/", 19) && !strstr(owner, "/.") && owner[0] != '.' &&
+            strspn(owner, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.+/") == strlen(owner))
             snprintf(out, cap, "%.*s", (int)n, owner);
     }
     return out[0] != 0;

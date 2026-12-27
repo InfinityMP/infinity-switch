@@ -19,7 +19,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 typedef enum { PHASE_START, PHASE_OUT, PHASE_SIGNING, PHASE_IN } Phase;
 typedef enum { JOB_NONE, JOB_START, JOB_SIGN_IN, JOB_SIGN_OUT, JOB_LOOK, JOB_LIST, JOB_TURN_ON, JOB_AGREED, JOB_ADD, JOB_UPDATE, JOB_INSTALL, JOB_REPLACE, JOB_REMOVE, JOB_SERVERS, JOB_PICK } Job;
@@ -712,9 +711,6 @@ static int still_in(void) {
 
 static void look_at_all(void) {
     busy(-1, "Looking at your patches");
-    LOCK;
-    names_load();
-    UNLOCK;
     for (int i = 0; i < A.ngames; i++) look_at(i);
     load_list();
     take_back();
@@ -1004,6 +1000,9 @@ static void do_sign_out(void) {
 static void do_start(void) {
     busy(-1, "Looking at your games");
     drop_zip();
+    LOCK;
+    names_load();
+    UNLOCK;
     const int recovered = inst_recover();
     if (recovered) sys_log("start: %d unfinished change(s) undone", recovered);
     SysInfo info;
@@ -1306,10 +1305,10 @@ static void fill_offer_page(UiView *v, int k) {   // the page of a patch that th
     char versions[180], host[80], owner[64];
     patch_versions(&t->patch, versions, sizeof versions);
     link_host(t->link, host, sizeof host);
+    if (link_owner(t->link, owner, sizeof owner)) snprintf(host + strlen(host), sizeof host - strlen(host), "/%s", owner);
     snprintf(v->page_version, sizeof v->page_version, "By %s%s", t->developer, t->verified ? "  \xC2\xB7  trusted developer" : "  \xC2\xB7  community mod");
     if (t->about[0]) snprintf(v->text, sizeof v->text, "%s says: %s", t->developer[0] ? t->developer : "Its developer", t->about);   // nobody read it before
     row(v, "For", "%s", g->name);
-    if (link_owner(t->link, owner, sizeof owner) && strcasecmp(owner, t->developer)) row(v, "Made by", "%s on %s", owner, host);
     row(v, "Made for", "Version %s", versions);
     if (t->size < 1000000) row(v, "Version", "%s  \xC2\xB7  %d KB from %s", t->patch.version, (int)((t->size + 999) / 1000), host);
     else row(v, "Version", "%s  \xC2\xB7  %d MB from %s", t->patch.version, (int)((t->size + 999999) / 1000000), host);

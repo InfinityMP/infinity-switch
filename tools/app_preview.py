@@ -650,25 +650,33 @@ def main() -> int:
         c.play("w A , w A A A w A w R w D D A w + w")
         check("a patch is there, and a server is picked", c.kart.read_bytes() == first and server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two") and "app=oldcupmp\n" in c.record() and app_key("oldcupmp") in c.login.read_text())
         paused, unknown = Card("renamed-paused", c, c.identity), Card("renamed-unknown", c, c.identity)
+        Server.names[c.name] = {"oldcupmp": "new-cup"}
+        alias_first = Card("renamed-alias-first", c, c.identity)
+        text = alias_first.play("w =renamed-alias-first A A w + w")
+        check("the server says it before the list has the new name: nothing changes", not fetched(text) and "names: http 200, 1 changed" in text and alias_first.kart.read_bytes() == first
+              and alias_first.record() == c.record() and (alias_first.contents / KART / "romfs/infinity/server.txt").read_bytes() == chosen("https://ms80.cup.example", "Cup Two"))
+        del Server.names[c.name]
         c.publish({**cup, "app": "new-cup", "name": "New-Cup"})   # the same file
-        text = unknown.play("w =renamed-unknown + w")
-        check("while the server doesn't say that it is the same app, nothing happens to it", unknown.kart.is_file() and not fetched(text) and unknown.login.is_file())
+        text = unknown.play("w =renamed-unknown A A A w =renamed-unknown-update A w + w")
+        check("while the server doesn't say that it is the same app, the patch stays as it is", unknown.kart.read_bytes() == first and not fetched(text) and unknown.record() == paused.record() and unknown.login.is_file())
         Server.names[c.name] = {"oldcupmp": "new-cup", "elsewhere": "else"}
         text = c.play("w =renamed A =renamed-page A w =renamed-newest + w")
         check("the patch is the same under the new name, and the list has it as the newest", not fetched(text) and "names: http 200, 2 changed" in text and c.kart.read_bytes() == first and "app=oldcupmp\n" in c.record())
         check("the key is one of the app under its new name", app_key("new-cup") in c.login.read_text())
+        silent = Card("renamed-silent", c, c.identity)
         c.publish(theirs("new-cup", "New-Cup", second_, "0.6.0"))
         text = c.play("w =renamed-update A A w =renamed-updated + w")
         check("its update comes without the question about its developer", "community: " not in text and c.kart.read_bytes() == second_ and "app=new-cup\n" in c.record() and "name=New-Cup\n" in c.record())
-        check("the player's server stays", server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two"))
+        check("the player's server stays while the patch has the game's old name in it", server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two"))
         check("and the versions are one count", f"new-cup {KART}=0.6.0\n" in (c.state / "versions.txt").read_text() and "oldcupmp" not in (c.state / "versions.txt").read_text())
         Server.servers["new-cup"] = Server.servers.pop("oldcupmp")
         c.publish(theirs("new-cup", "New-Cup", third_, "0.7.0", servers="new-cup"))
         c.play("w A A w R w =renamed-servers + w")
         check("also when the patch itself has the new name", c.kart.read_bytes() == third_ and server.read_bytes() == chosen("https://ms80.cup.example", "Cup Two") and "servers=new-cup\n" in c.record())
         del Server.names[c.name]
-        c.publish(theirs("new-cup", "New-Cup", third_, "0.7.0", servers="new-cup"))
-        check("the card knows the names when the server doesn't tell them", "oldcupmp=new-cup\n" in (c.state / "renamed.txt").read_text())
+        was = "app=oldcupmp\n" in silent.record()
+        text = silent.play("w A A w + w")
+        check("the card knows the names when the server doesn't tell them", was and "names: http 404" in text and "community: " not in text and silent.kart.read_bytes() == third_ and "app=new-cup\n" in silent.record())
         Server.names[c.name] = {"oldcupmp": "new-cup"}
         c.publish({"state": "paused", "scope": "app", "app": "new-cup", "name": "New-Cup", "reason": "Its developer turned crossplay off."})
         paused.play("w =renamed-paused A w + w")

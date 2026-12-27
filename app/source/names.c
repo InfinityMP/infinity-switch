@@ -21,7 +21,7 @@ int names_id_ok(const char *id) {
 }
 
 static void add(const char *old, const char *now) {
-    if (count == NAMES_MAX || !names_id_ok(old) || !names_id_ok(now) || names_now(old) != old) return;
+    if (count == NAMES_MAX || !names_id_ok(old) || !names_id_ok(now) || !strcmp(old, now) || names_now(old) != old) return;
     strcpy(names[count].old, old);
     strcpy(names[count++].now, now);
 }

@@ -142,6 +142,12 @@ def make_list(signer: str, data: bytes, seal: Ed25519PrivateKey) -> None:
     good, second, twice, fresh, homebrew = (sealed(e, seal) for e in (good, second, twice, fresh, homebrew))
     whole = {"format": 1, "platform": "switch", "patches": [good, homebrew, second, *bad, *unsealed, *gone, twice, 7, "x", None, [], fresh], "later": True}
     (OUT / "files" / "list.json").write_text(json.dumps(whole), encoding="utf-8")
+    # An app under the name it had and the one it has now.
+    both = [sealed({**good, "servers": "examplemp"}, seal), sealed({**good, "app": "example-mp", "version": "1.3.0", "servers": "example-mp"}, seal),
+            {"state": "paused", "scope": "app", "app": "examplemp", "name": "ExampleMP", "reason": "Moved."},
+            {"state": "withdrawn", "scope": "version", "app": "examplemp", "name": "ExampleMP", "gameId": "0100ABCD00010000", "sha256": ["b" * 64], "reason": "It breaks saved games."}]
+    for name, entries in (("both-old-first", both), ("both-new-first", both[::-1])):
+        (OUT / "files" / f"{name}.json").write_text(json.dumps({"format": 1, "platform": "switch", "patches": entries}), encoding="utf-8")
     for path in SAMPLE.iterdir():
         shutil.copy(path, OUT / "files" / f"sample-{path.name}")
     long_ = {"format": 1, "platform": "switch", "patches": [sealed({**good, "app": f"app{i}", "about": "x" * 300, "gameId": "0100ABCD00010000" if i % 10 == 9 else "0100ABCD00090000"}, seal) for i in range(3000)]}

@@ -91,6 +91,23 @@ static void read_gone(const char *v, ListItem *t, Items *to) {
         if (read_hash(h, t->patch.hash)) add(to, t);
 }
 
+// An app may be there twice for a while, as what it was called and as what it is called now. Then the one of now says how things are. What was
+// withdrawn for good stays so.
+static int outdated(const Items *all, const ListItem *t) {
+    if (t->gone == 1 || !strcmp(names_now(t->patch.app), t->patch.app)) return 0;
+    for (int i = 0; i < all->n; i++) {
+        const ListItem *o = &all->all[i];
+        if (!o->gone && !strcmp(o->patch.app, names_now(t->patch.app)) && (t->gone || !strcmp(o->patch.title, t->patch.title))) return 1;
+    }
+    return 0;
+}
+
+static int has(const Items *all, const Patch *p) {
+    for (int i = 0; i < all->n; i++)
+        if (!all->all[i].gone && !strcmp(all->all[i].patch.app, p->app) && !strcmp(all->all[i].patch.title, p->title)) return 1;
+    return 0;
+}
+
 int list_read(const char *text, int (*wanted)(const char *title), ListItem **out) {
     const char *top = nxj_value(text), *all = nxj_get(top, "patches");
     int64_t format = 0;
@@ -108,11 +125,14 @@ int list_read(const char *text, int (*wanted)(const char *title), ListItem **out
         if (!nxj_str(nxj_get(v, "state"), state, sizeof state) || !nxj_str(nxj_get(v, "app"), t.patch.app, sizeof t.patch.app) || !app_ok(t.patch.app)) continue;
         if (!strcmp(state, "withdrawn") || !strcmp(state, "paused")) read_gone(v, &t, &to);
         if (!strcmp(state, "ok") && read_title(nxj_get(v, "gameId"), t.patch.title) && (!wanted || wanted(t.patch.title)) &&
-            list_find(to.all, to.n, t.patch.app, t.patch.title) < 0 && read_offer(v, &t))
+            !has(&to, &t.patch) && read_offer(v, &t))
             add(&to, &t);
     }
+    int n = 0;
+    for (int i = 0; i < to.n; i++)   // none that is moved over makes another one outdated
+        if (!outdated(&to, &to.all[i])) to.all[n++] = to.all[i];
     *out = to.all;
-    return to.n;
+    return n;
 }
 
 int list_find(const ListItem *list, int n, const char *app, const char *title) {
@@ -139,7 +159,7 @@ const char *list_differs(const ListItem *want, const Patch *is) {
     if (strcmp(p->version, is->version)) return "version";
     if (strcmp(p->signer, is->signer)) return "signature";
     if (p->login != is->login) return "sign-in";
-    if (strcmp(p->servers, is->servers)) return "servers";
+    if (!names_same(p->servers, is->servers)) return "servers";
     int same = p->nversions == is->nversions;
     for (int i = 0; i < p->nversions && same; i++) same = patch_fits(is, p->versions[i]);
     return same ? NULL : "game versions";
@@ -187,7 +207,7 @@ int list_reach(const Patch *p) {
     size_t n = (size_t)sprintf(text, "v=1\n");
     for (char *line = old ? strtok(old, "\n") : NULL; line; line = strtok(NULL, "\n"))
         if (strcmp(line, "v=1") && !version_of(line, p)) n += (size_t)sprintf(text + n, "%s\n", line);
-    sprintf(text + n, "%s %s=%s\n", names_now(p->app), p->title, p->version);
+    sprintf(text + n, "%s %s=%s\n", p->app, p->title, p->version);
     const int ok = path[0] && fsx_mkdirs(path) && fsx_state_write(path, text);
     free(text);
     free(old);

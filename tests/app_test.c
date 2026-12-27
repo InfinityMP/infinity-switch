@@ -565,7 +565,7 @@ static void test_names(void) {
     for (size_t i = 0; i < sizeof no / sizeof *no; i++)
         if (!CHECK(names_read(no[i]) == -1 && names_same("old", "older"))) printf("   %s\n", no[i]);
     // Names that can't be any, and one that is there twice.
-    CHECK(renamed("{\"a\":7,\"b\":\"../x\",\"B\":\"b\",\"c\":null,\"d\":{\"e\":\"f\"},\"g\":\"h\",\"g\":\"i\",\"same\":\"same\"}") <= 2 && !strcmp(names_now("g"), "h") && !strcmp(names_now("e"), "e") && !strcmp(names_now("b"), "b"));
+    CHECK(renamed("{\"a\":7,\"b\":\"../x\",\"B\":\"b\",\"c\":null,\"d\":{\"e\":\"f\"},\"g\":\"h\",\"g\":\"i\",\"same\":\"same\"}") == 1 && !strcmp(names_now("g"), "h") && !strcmp(names_now("e"), "e") && !strcmp(names_now("b"), "b"));
     CHECK(!renamed("{}") && !names_same("old", "older"));
     names_load();
     CHECK(names_same("old", "older") && !strcmp(names_now("other"), "another"));   // from the card
@@ -609,15 +609,43 @@ static void test_names(void) {
     CHECK(list_gone(item, 1, &p) == 0);
     strcpy(p.app, "other");
     CHECK(list_gone(item, 1, &p) < 0);
+
+    // The list has the app under both names: the new one counts, wherever it stands. What the old one withdrew for good stays so.
+    static const char *const orders[] = {"both-old-first.json", "both-new-first.json"};
+    for (int i = 0; i < 2; i++) {
+        ListItem *list = NULL;
+        renamed("{}");
+        CHECK(read_list(orders[i], &list) == 4);   // nobody said that they are one app
+        free(list);
+        renamed("{\"examplemp\":\"example-mp\"}");
+        const int n = read_list(orders[i], &list), new_one = list_find(list, n, "examplemp", TITLE);
+        CHECK(n == 2 && new_one >= 0 && !strcmp(list[new_one].patch.app, "example-mp") && !strcmp(list[new_one].patch.version, "1.3.0"));
+        memset(&p, 0, sizeof p);
+        strcpy(p.app, "examplemp");
+        CHECK(list_gone(list, n, &p) < 0);
+        memset(p.hash, 'b', 64);
+        CHECK(list_gone(list, n, &p) >= 0);
+        // A patch whose file still names the old one.
+        p = list[new_one].patch;
+        strcpy(p.servers, "examplemp");
+        CHECK(!strcmp(list[new_one].patch.servers, "example-mp") && !list_differs(&list[new_one], &p));
+        strcpy(p.servers, "othermp");
+        CHECK(list_differs(&list[new_one], &p));
+        free(list);
+    }
     renamed("{}");
 
     // Whose repository a release is in.
     char owner[64];
     CHECK(link_owner("https://github.com/anarqz/Some.Mod/releases/download/v0.5.0/nx-patch.zip", owner, sizeof owner) && !strcmp(owner, "anarqz"));
+    CHECK(link_owner("https://GitHub.com/anarqz/mod/releases/download/mod/v1.0+2/a..b.zip", owner, sizeof owner) && !strcmp(owner, "anarqz"));
     CHECK(link_owner("https://codeberg.org/some-body/mod/releases/download/1/a.zip", owner, sizeof owner) && !strcmp(owner, "some-body"));
     static const char *const nobody[] = {"", "https://github.com/", "https://github.com/anarqz", "https://github.com/anarqz/mod", "https://github.com/anarqz/mod/archive/a.zip", "https://github.com//mod/releases/download/v1/a.zip",
                                          "https://github.com.example/anarqz/mod/releases/download/v1/a.zip", "https://files.example/anarqz/mod/releases/download/v1/a.zip", "http://github.com/anarqz/mod/releases/download/v1/a.zip",
-                                         "https://github.com/an%61rqz/mod/releases/download/v1/a.zip", "https://github.com/anarqz//releases/download/v1/a.zip"};
+                                         "https://github.com/an%61rqz/mod/releases/download/v1/a.zip", "https://github.com/anarqz//releases/download/v1/a.zip",
+                                         "https://github.com/anarqz/mod/releases/download/../../../../evil/mod/releases/download/v1/a.zip", "https://github.com/anarqz/mod/releases/download/%2e%2e/%2E%2E/a.zip",
+                                         "https://github.com/anarqz/../releases/download/v1/a.zip", "https://github.com/../anarqz/releases/download/v1/a.zip", "https://github.com/anarqz/mod?x/releases/download/v1/a.zip",
+                                         "https://github.com/anarqz/mod/releases/download/v1/a.zip#x", "https://github.com/anarqz/mod/releases/download/./v1/a.zip"};
     for (size_t i = 0; i < sizeof nobody / sizeof *nobody; i++)
         if (!CHECK(!link_owner(nobody[i], owner, sizeof owner) && !owner[0])) printf("   %s\n", nobody[i]);
     CHECK(!link_owner("https://github.com/anarqz/mod/releases/download/v1/a.zip", owner, 6) && !owner[0]);

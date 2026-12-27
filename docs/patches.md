@@ -29,8 +29,8 @@ patch is the one it uses opens that patch's page at once.
 A game has one patch at a time. The app asks before it turns one on, adds one or puts one in another's place. An update runs without a
 question, except when it is older than the installed one, wants the player's sign-in for the first time, or finds changed files.
 
-At the start the app fetches Infinity's list, which apps have another short name now, and the servers of the patches that are on. It never installs or
-updates by itself.
+At the start the app checks the player's sign-in, fetches Infinity's list and which apps have another short name now, and looks for the servers of the
+patches that are on. It never installs or updates by itself.
 
 ## The zip
 
@@ -114,7 +114,8 @@ it announces itself, and goes 90 s after it stops.
 - **Official** means run by the mod's makers. An app has one secret, the same on all of its makers' servers. A server announces itself signed with it, and
   the directory marks it (`official`) for that game alone, wherever it runs. Anybody can host a community server, but without the secret it never gets the
   mark. The secret belongs on those servers only, never in a patch or in public code.
-- **A server has to look at the `game` of a pass itself,** and let in its own app's short name alone. Infinity doesn't know where an app's servers are, so
+- **A server has to look at the `game` of a pass itself,** and let in its own app's short name alone, or one that
+  `gameAliases` says is the same app. Infinity doesn't know where an app's servers are, so
   it can't keep its passes to them.
 - **A server the player picked stays** until they pick another, also when it is slow, silent or out of the directory. So does the last one when the
   directory can't be reached. The choice is kept in `config/infinity/servers.txt`, also when the patch is removed.
@@ -123,11 +124,12 @@ it announces itself, and goes 90 s after it stops.
 ## Whose it is, and what it is called
 
 - **The name of a patch from the list is the app's name there.** Only one added by its link shows the `name` in its `patch.json`.
-- **Under it stands the developer** who has the app at Infinity. When the file is in somebody else's release on GitHub or Codeberg, "Made by" names the
-  owner of that repository.
+- **"By" is the developer** who has the app at Infinity. The page also says where the file comes from, and for a release on GitHub or Codeberg whose
+  repository it is: `github.com/<owner>`.
 - **An app can change its short name.** Infinity's Identity tells the old ones as `gameAliases` in `GET /identity/v1/keys`, and the app counts both as one:
   the installed patch gets its updates, and the player's server, their yes to a community mod, the highest version and what was taken back stay. The last
-  answer is kept in `config/infinity/renamed.txt`. A patch that is out keeps its old `servers`, for the directory answers to both names.
+  answer is kept in `config/infinity/renamed.txt`. A patch that is out keeps its old `servers`, for the directory answers to both names. While the list has the app under
+  both, what it says under the new one counts.
 
 ## What the app checks with the list
 
